@@ -104,6 +104,40 @@
   .notif .dot.red { background:var(--red); } .notif .dot.orange { background:var(--orange); } .notif.read .dot { background:var(--border); }
   .notif.read { opacity:.65; }
   .shift summary { font-weight:400; }
+  /* новая раскладка */
+  .top { border-bottom:none; background:var(--bg); padding:calc(10px + env(safe-area-inset-top)) 16px 6px; }
+  .top h1 { font-size:20px; }
+  .iconbtn { background:var(--card); border:1px solid var(--border); border-radius:12px; width:42px; height:42px; font-size:20px; }
+  .iconbtn .badge { top:-5px; right:-5px; }
+  .card { border-radius:16px; }
+  #periodBox { position:relative; margin:4px 0 12px; }
+  .period { display:flex; align-items:center; background:var(--card); border:1px solid var(--border); border-radius:14px; width:min(100%, 300px); }
+  .period .arr { background:transparent; color:var(--accent); font-size:22px; padding:8px 14px; }
+  .period .pmain { flex:1; background:transparent; color:var(--text); padding:8px 4px; text-align:center; }
+  .period .pmain div:first-child { font-weight:700; font-size:16px; }
+  .period .sub { color:var(--muted); font-size:12px; }
+  .period.static .arr { display:none; }
+  .pdrop { position:absolute; left:0; top:calc(100% + 6px); width:min(100%, 300px); max-height:60vh; overflow-y:auto; background:var(--card);
+           border:1px solid var(--border); border-radius:14px; box-shadow:0 10px 30px rgba(0,0,0,.45); z-index:25; }
+  .pdrop button { display:block; width:100%; text-align:left; background:transparent; color:var(--text); border-radius:0; padding:12px 14px; border-top:1px solid var(--border); }
+  .pdrop button:first-child { border-top:none; }
+  .pdrop button.on { color:var(--accent); font-weight:600; }
+  .content { padding-bottom:calc(110px + env(safe-area-inset-bottom)); }
+  .bottomnav { position:fixed; left:0; right:0; bottom:0; z-index:20; display:flex; align-items:center; justify-content:space-around;
+               background:var(--card); border-top:1px solid var(--border); padding:6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  .nb { background:transparent; color:var(--muted); display:flex; flex-direction:column; align-items:center; gap:2px; font-size:11px; padding:4px 0; width:64px; }
+  .nb span { font-size:22px; } .nb.on { color:var(--accent); font-weight:600; }
+  .nbgap { width:64px; }
+  .fab { position:absolute; left:50%; top:-28px; transform:translateX(-50%); width:62px; height:62px; border-radius:50%; padding:0; font-size:34px; line-height:1;
+         background:var(--accent); color:#fff; border:4px solid var(--bg); box-shadow:0 4px 14px rgba(0,0,0,.35); transition:transform .15s; }
+  .fab.open { transform:translateX(-50%) rotate(45deg); }
+  .sheet { position:fixed; left:0; right:0; bottom:0; z-index:19; background:var(--card); border-radius:22px 22px 0 0; padding:14px 16px calc(100px + env(safe-area-inset-bottom));
+           transform:translateY(105%); transition:transform .2s ease; max-width:600px; margin:0 auto; }
+  .sheet.open { transform:none; }
+  #sheetShade { z-index:18; }
+  .act { display:flex; align-items:center; gap:14px; width:100%; background:transparent; color:var(--text); text-align:left; font-size:16px; padding:12px 4px; border-radius:0; border-top:1px solid var(--border); }
+  .act:first-child { border-top:none; }
+  .act .ic { width:40px; height:40px; border-radius:12px; background:var(--bg); display:flex; align-items:center; justify-content:center; font-size:20px; }
 </style>
 </head>
 <body>
@@ -140,32 +174,34 @@
 <div id="appView" hidden>
 <!-- шапка -->
 <header class="top">
-  <button class="iconbtn" id="menuBtn" aria-label="Меню">☰</button>
+  <button class="iconbtn" id="menuBtn" aria-label="Меню">☰<span class="badge" id="bellBadge" hidden></span></button>
   <h1 id="secTitle">Зарплата</h1>
-  <button class="iconbtn" id="bellBtn" aria-label="Уведомления">🔔<span class="badge" id="bellBadge" hidden></span></button>
+  <button class="iconbtn" id="gearBtn" aria-label="Настройки">⚙️</button>
 </header>
 
 <!-- меню -->
 <div class="shade" id="shade" hidden></div>
 <nav class="drawer" id="drawer" aria-hidden="true">
   <div class="who"><b id="drawerLogin"></b><div class="muted" id="drawerSync"></div></div>
+  <button class="mi" data-sec="notifications">🔔 Уведомления <span class="cnt" id="menuBadge" hidden></span></button>
+  <button class="mi" data-sec="account">👤 Аккаунт и копия</button>
+  <button class="mi" data-sec="settings">⚙️ Настройки</button>
+  <div class="sep"></div>
   <button class="mi" data-sec="salary">💰 Зарплата</button>
-  <button class="mi" data-sec="expenses">🧾 Расходы недели</button>
+  <button class="mi" data-sec="expenses">🧾 Расходы</button>
   <button class="mi" data-sec="debts">📉 Долги</button>
   <button class="mi" data-sec="plan">🗓 План</button>
-  <div class="sep"></div>
-  <button class="mi" data-sec="notifications">🔔 Уведомления <span class="cnt" id="menuBadge" hidden></span></button>
-  <button class="mi" data-sec="settings">⚙️ Настройки</button>
 </nav>
 
 <main class="content">
-<!-- неделя: общая для «Зарплаты» и «Расходов недели» -->
-<div id="weekBox">
-  <div class="card weeknav">
-    <button class="ghost" id="prev">‹</button>
-    <div class="title"><div id="weekTitle"></div><div class="sub" id="payday"></div></div>
-    <button class="ghost" id="next">›</button>
+<!-- окошко периода: неделя / выплата плана / итог долгов -->
+<div id="periodBox">
+  <div class="period">
+    <button class="arr" id="prev">‹</button>
+    <button class="pmain" id="periodMain"><div id="weekTitle"></div><div class="sub" id="payday"></div></button>
+    <button class="arr" id="next">›</button>
   </div>
+  <div class="pdrop" id="periodDrop" hidden></div>
 </div>
 
 <!-- ================= ЗАРПЛАТА ================= -->
@@ -225,6 +261,7 @@
 <!-- ================= ПЛАН ================= -->
 <section id="sec-plan" class="sec" hidden>
 <div id="planView">
+  <div id="planWeeks"></div>
   <div class="card">
     <div class="row"><h2>План на 12 недель</h2><button class="small" id="planAuto">Расписать автоматически</button></div>
     <details id="prioBox" style="padding:6px 0 10px"><summary><span>Приоритеты долгов для автоплана</span><span class="muted" id="prioCount"></span></summary><div id="prioList" style="margin-top:8px"></div></details>
@@ -241,7 +278,6 @@
     <div id="recurList"></div>
   </div>
 
-  <div id="planWeeks"></div>
 
   <div class="card">
     <h2>Итог плана</h2>
@@ -287,6 +323,10 @@
       <div><label>Еда и дорога в неделю, ₸</label><input type="number" inputmode="numeric" id="foodSet"></div>
     </div>
   </div>
+</section>
+
+<!-- ================= АККАУНТ ================= -->
+<section id="sec-account" class="sec" hidden>
 <div class="card">
   <div class="row"><h2>Аккаунт</h2><span class="muted" id="syncStatus"></span></div>
   <div class="line"><span>Логин</span><b id="accLogin"></b></div>
@@ -314,6 +354,24 @@
 </div>
 </section>
 </main>
+
+<!-- нижняя панель -->
+<nav class="bottomnav">
+  <button class="nb" data-sec="salary"><span>💰</span>Зарплата</button>
+  <button class="nb" data-sec="expenses"><span>🧾</span>Расходы</button>
+  <div class="nbgap"></div>
+  <button class="nb" data-sec="debts"><span>📉</span>Долги</button>
+  <button class="nb" data-sec="plan"><span>🗓</span>План</button>
+  <button class="fab" id="fab" aria-label="Добавить">+</button>
+</nav>
+<div class="shade" id="sheetShade" hidden></div>
+<div class="sheet" id="sheet">
+  <button class="act" data-act="shift"><span class="ic">🧑‍💼</span>Смена</button>
+  <button class="act" data-act="expense"><span class="ic">🛒</span>Трата</button>
+  <button class="act" data-act="pay"><span class="ic">💸</span>Платёж по долгу</button>
+  <button class="act" data-act="advance"><span class="ic">💵</span>Аванс</button>
+  <button class="act" data-act="debt"><span class="ic">➕</span>Новый долг</button>
+</div>
 </div><!-- appView -->
 
 <script>
@@ -512,9 +570,7 @@ function delBtn(question, action) { return el("button", { class: "del", textCont
 const openShifts = new Set();
 function render() {
   const w = W();
-  document.getElementById("weekTitle").textContent = dm(week) + " – " + dm(addDays(week,6));
-  document.getElementById("payday").textContent = "Выплата: пн " + dm(addDays(week,7));
-  document.getElementById("prev").disabled = week <= addDays(mondayOf(today()), -7*(KEEP_WEEKS-1));
+  renderPeriod();
 
   // смены
   const box = document.getElementById("shifts"); box.innerHTML = "";
@@ -697,8 +753,7 @@ document.getElementById("addAdv").onclick = () => {
 };
 document.getElementById("expFromWeek").onclick = () => expenseForm(document.getElementById("payFromWeekForm"), addDays(week, 7), () => { render(); renderDebts(); }, true);
 document.getElementById("payFromWeek").onclick = () => payForm(document.getElementById("payFromWeekForm"), { week });
-document.getElementById("prev").onclick = () => { week = addDays(week, -7); closeForms(); render(); };
-document.getElementById("next").onclick = () => { week = addDays(week, 7); closeForms(); render(); };
+
 function closeForms() { for (const id of ["payFromWeekForm", "addDebtForm"]) document.getElementById(id).innerHTML = ""; }
 
 // ---------- форма платежа ----------
@@ -789,6 +844,10 @@ function renderDebts() {
     else if (!d.forecastWeekly) parts.push("<span class='muted'>Введи сумму выше или сделай первые платежи — появится прогноз.</span>");
   }
   fc.innerHTML = parts.join("<br>");
+  // коротко для окошка сверху
+  const per = d.forecastWeekly > 0 ? d.forecastWeekly : perWeek;
+  debtCloseText = leftKZT <= 0 ? "долгов нет" : per > 0 ? (() => { const dt = addDays(today(), Math.ceil(leftKZT / per) * 7); return "закроешь к " + dm(dt) + "." + parse(dt).getFullYear(); })() : "";
+  if (section === "debts") renderPeriod();
 
 
   renderPlanTab();
@@ -1029,13 +1088,12 @@ function renderPlanWeeks() {
     return;
   }
   const plan = computePlan();
+  const pd = paydays(); if (!pd.includes(planSel)) planSel = pd[0];
   plan.weeks.forEach((W, idx) => {
-    const det = el("details", { class: "card" });
-    det.style.borderTop = "1px solid var(--border)";
-    if (openPlanWeeks.has(W.P) || (idx === 0 && !openPlanWeeks.size)) det.open = true;
-    det.ontoggle = () => det.open ? openPlanWeeks.add(W.P) : openPlanWeeks.delete(W.P);
+    if (W.P !== planSel) return; // неделя выбирается в окошке сверху
+    const det = el("div", { class: "card" });
     const sumEl = el("span", { "data-left": W.P });
-    det.append(el("summary", {}, el("span", { textContent: "Пн " + dm(W.P) + (idx === 0 ? " · ближайшая" : "") }), sumEl));
+    det.append(el("div", { class: "row", style: "font-weight:600" }, el("span", { textContent: "Выплата пн " + dm(W.P) + (idx === 0 ? " · ближайшая" : "") }), sumEl));
     const inner = el("div", { style: "margin-top:10px" });
     // ЗП недели
     const salIn = numInput(W.w.salary, d.planSalary ? "средняя: " + n(d.planSalary) : "0", v => { planWeekEdit(W.P).salary = v; saveDebts(); });
@@ -1094,6 +1152,7 @@ function renderPlanWeeks() {
 
 // обновляет только цифры (без пересоздания полей ввода)
 function renderPlanSums(plan) {
+  if (section === "plan") setTimeout(renderPeriod, 0);
   if (!D().planSalary) { if (document.getElementById("planWeeks").childElementCount !== 1 || document.querySelector("[data-sums]")) renderPlanWeeks(); return; }
   if (!document.querySelector("[data-sums]")) { renderPlanWeeks(); return; }
   plan = plan || computePlan();
@@ -1216,7 +1275,7 @@ document.getElementById("planAuto").onclick = () => {
 };
 
 // ---------- разделы и меню ----------
-const SECTIONS = { salary: "Зарплата", expenses: "Расходы недели", debts: "Долги", plan: "План", notifications: "Уведомления", settings: "Настройки" };
+const SECTIONS = { salary: "Зарплата", expenses: "Расходы", debts: "Долги", plan: "План", notifications: "Уведомления", settings: "Настройки", account: "Аккаунт" };
 let section = "salary";
 try { section = localStorage.getItem("salary-section") || "salary"; } catch (e) {}
 if (!SECTIONS[section]) section = "salary";
@@ -1224,9 +1283,9 @@ function showSection(name) {
   section = name;
   try { localStorage.setItem("salary-section", name); } catch (e) {}
   for (const k of Object.keys(SECTIONS)) document.getElementById("sec-" + k).hidden = k !== name;
-  document.getElementById("weekBox").hidden = !(name === "salary" || name === "expenses");
   document.getElementById("secTitle").textContent = SECTIONS[name];
-  document.querySelectorAll(".mi").forEach(b => b.classList.toggle("on", b.dataset.sec === name));
+  document.querySelectorAll(".mi, .nb").forEach(b => b.classList.toggle("on", b.dataset.sec === name));
+  closeSheet(); closeDrop(); renderPeriod();
   if (name === "notifications") renderNotifs();
   if (name === "settings") renderSettings();
   closeMenu(); window.scrollTo(0, 0);
@@ -1235,8 +1294,80 @@ function openMenu() { document.getElementById("drawer").classList.add("open"); d
 function closeMenu() { document.getElementById("drawer").classList.remove("open"); document.getElementById("shade").hidden = true; }
 document.getElementById("menuBtn").onclick = openMenu;
 document.getElementById("shade").onclick = closeMenu;
-document.getElementById("bellBtn").onclick = () => showSection("notifications");
-document.querySelectorAll(".mi").forEach(b => b.onclick = () => showSection(b.dataset.sec));
+document.getElementById("gearBtn").onclick = () => showSection("settings");
+document.querySelectorAll(".mi, .nb").forEach(b => b.onclick = () => showSection(b.dataset.sec));
+
+// ---------- «+»: быстрое добавление ----------
+function openSheet() { document.getElementById("sheet").classList.add("open"); document.getElementById("sheetShade").hidden = false; document.getElementById("fab").classList.add("open"); }
+function closeSheet() { document.getElementById("sheet").classList.remove("open"); document.getElementById("sheetShade").hidden = true; document.getElementById("fab").classList.remove("open"); }
+document.getElementById("fab").onclick = () => document.getElementById("sheet").classList.contains("open") ? closeSheet() : openSheet();
+document.getElementById("sheetShade").onclick = closeSheet;
+const QUICK = {
+  shift:   ["salary", "addShift"],
+  expense: ["expenses", "expFromWeek"],
+  pay:     ["expenses", "payFromWeek"],
+  advance: ["expenses", "addAdv"],
+  debt:    ["debts", "addDebt"],
+};
+document.querySelectorAll(".act").forEach(b => b.onclick = () => {
+  const [sec, btn] = QUICK[b.dataset.act];
+  showSection(sec);
+  document.getElementById(btn).click();
+  // прокрутить к появившейся форме
+  setTimeout(() => { const f = document.querySelector("#sec-" + sec + " .form, #sec-" + sec + " details[open].shift"); if (f) f.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50);
+});
+
+// ---------- окошко периода ----------
+let planSel = null; // выбранная выплата в «Плане»
+function closeDrop() { document.getElementById("periodDrop").hidden = true; }
+function setPeriod(title, sub, arrows) {
+  document.getElementById("weekTitle").textContent = title;
+  document.getElementById("payday").textContent = sub;
+  document.querySelector(".period").classList.toggle("static", !arrows);
+}
+function salaryWeeks() { const cur = mondayOf(today()), out = []; for (let i = -(KEEP_WEEKS - 1); i <= 1; i++) out.push(addDays(cur, i * 7)); return out; }
+function renderPeriod() {
+  if (!auth) return;
+  const box = document.getElementById("periodBox");
+  box.hidden = !["salary", "expenses", "plan", "debts"].includes(section);
+  const prev = document.getElementById("prev"), next = document.getElementById("next");
+  if (section === "salary" || section === "expenses") {
+    setPeriod(dm(week) + " – " + dm(addDays(week, 6)), "выплата пн " + dm(addDays(week, 7)) + (week === mondayOf(today()) ? " · эта неделя" : ""), true);
+    prev.disabled = week <= salaryWeeks()[0];
+  } else if (section === "plan") {
+    const pd = paydays(); if (!pd.includes(planSel)) planSel = pd[0];
+    const W = D().planSalary ? computePlan().weeks.find(x => x.P === planSel) : null;
+    setPeriod("Пн " + dm(planSel), (planSel === pd[0] ? "ближайшая выплата" : "выплата") + (W ? " · остаток " + money(W.left) : ""), true);
+    prev.disabled = planSel === pd[0]; next.disabled = planSel === pd[pd.length - 1];
+  } else if (section === "debts") {
+    setPeriod(document.getElementById("debtTotal").textContent ? "Осталось " + document.getElementById("debtTotal").textContent : "", debtCloseText || "", false);
+  }
+  if (section !== "plan") next.disabled = false;
+}
+let debtCloseText = "";
+document.getElementById("prev").onclick = () => {
+  if (section === "plan") { const pd = paydays(), i = pd.indexOf(planSel); if (i > 0) { planSel = pd[i - 1]; renderPlanWeeks(); renderPeriod(); } return; }
+  week = addDays(week, -7); closeForms(); render();
+};
+document.getElementById("next").onclick = () => {
+  if (section === "plan") { const pd = paydays(), i = pd.indexOf(planSel); if (i < pd.length - 1) { planSel = pd[i + 1]; renderPlanWeeks(); renderPeriod(); } return; }
+  week = addDays(week, 7); closeForms(); render();
+};
+document.getElementById("periodMain").onclick = () => {
+  const drop = document.getElementById("periodDrop");
+  if (!drop.hidden || section === "debts") { closeDrop(); return; }
+  drop.innerHTML = "";
+  if (section === "plan") {
+    const weeks = D().planSalary ? computePlan().weeks : paydays().map(P => ({ P }));
+    for (const W of weeks) drop.append(el("button", { class: W.P === planSel ? "on" : "", html: "Пн " + dm(W.P) + (W.left !== undefined ? " · <span class='" + (W.left < 0 ? "minus" : "muted") + "'>остаток " + money(W.left) + "</span>" : ""),
+      onclick: () => { planSel = W.P; closeDrop(); renderPlanWeeks(); renderPeriod(); } }));
+  } else {
+    for (const k of salaryWeeks().reverse()) drop.append(el("button", { class: k === week ? "on" : "", textContent: weekLabel(k) + (k === mondayOf(today()) ? " · эта неделя" : ""),
+      onclick: () => { week = k; closeDrop(); closeForms(); render(); } }));
+  }
+  drop.hidden = false;
+};
+document.addEventListener("click", e => { if (!document.getElementById("periodBox").contains(e.target)) closeDrop(); });
 // свайп влево закрывает меню
 { let x0 = null; const dr = document.getElementById("drawer");
   dr.addEventListener("touchstart", e => x0 = e.touches[0].clientX, { passive: true });
