@@ -104,6 +104,7 @@
   .notif .dot.red { background:var(--red); } .notif .dot.orange { background:var(--orange); } .notif.read .dot { background:var(--border); }
   .notif.read { opacity:.65; }
   .shift summary { font-weight:400; }
+  textarea { font:inherit; font-size:15px; width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); resize:vertical; }
   /* новая раскладка */
   .top { border-bottom:none; background:var(--bg); padding:calc(10px + env(safe-area-inset-top)) 16px 6px; }
   .top h1 { font-size:20px; }
@@ -243,7 +244,7 @@
     <div class="bar"><div id="debtBar"></div></div>
     <div class="muted" id="debtPaid"></div>
     <div class="grid" style="margin-top:10px">
-      <div><label>Буду отдавать в неделю, ₸</label><input type="number" inputmode="numeric" id="fcWeekly" placeholder="пусто — по темпу"></div>
+      <div><label>Буду отдавать в неделю</label><input type="number" inputmode="numeric" id="fcWeekly" placeholder="пусто — по темпу"></div>
     </div>
     <div id="forecast" style="margin-top:8px"></div>
   </div>
@@ -263,18 +264,18 @@
 <div id="planView">
   <div id="planWeeks"></div>
   <div class="card">
-    <div class="row"><h2>План на 12 недель</h2><button class="small" id="planAuto">Расписать автоматически</button></div>
+    <div class="row"><h2>План на 12 выплат</h2><button class="small" id="planAuto">Расписать автоматически</button></div>
     <details id="prioBox" style="padding:6px 0 10px"><summary><span>Приоритеты долгов для автоплана</span><span class="muted" id="prioCount"></span></summary><div id="prioList" style="margin-top:8px"></div></details>
     <div class="grid">
-      <div><label>Средняя ЗП в неделю, ₸</label><input type="number" inputmode="numeric" id="planAvg" placeholder="например 108100"></div>
-      <div><label>Еда и дорога в неделю</label><div id="planFood" style="padding-top:10px; font-weight:600"></div></div>
+      <div><label>Средняя ЗП за период</label><input type="number" inputmode="numeric" id="planAvg" placeholder="например 108100"></div>
+      <div><label>Еда и дорога за период</label><div id="planFood" style="padding-top:10px; font-weight:600"></div></div>
     </div>
     <div class="muted" style="margin-top:6px">ЗП конкретной недели можно поменять в самой неделе. Остаток недели переносится на следующую.</div>
   </div>
 
   <div class="card">
     <div class="row"><h2>Ежемесячные платежи</h2><button id="addRecur">+ Добавить</button></div>
-    <div class="muted" style="margin-bottom:8px">Аренда, интернет и т. п. Попадают в неделю, с ЗП которой платить (последний понедельник до этого числа).</div>
+    <div class="muted" style="margin-bottom:8px">Аренда, интернет и т. п. Попадают в ту выплату, с которой платить (последняя выплата до этого числа).</div>
     <div id="recurList"></div>
   </div>
 
@@ -301,6 +302,14 @@
   <div id="workSettings"></div>
 </div>
 <div class="card">
+  <h2>Точки и оплата</h2>
+  <div id="pointsSettings"></div>
+</div>
+<div class="card">
+  <h2>Отчёт</h2>
+  <div id="reportSettings"></div>
+</div>
+<div class="card">
   <h2>Вид</h2>
   <div class="grid">
     <div><label>Тема</label><select id="viewTheme"><option value="auto">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></div>
@@ -318,10 +327,10 @@
   <div class="card">
     <h2>Деньги</h2>
     <div class="grid">
-      <div><label>Курс ₽, ₸ за 1 ₽</label><input type="number" step="0.01" inputmode="decimal" id="rateRUB"></div>
-      <div><label>Курс $, ₸ за 1 $</label><input type="number" step="0.01" inputmode="decimal" id="rateUSD"></div>
-      <div><label>Еда и дорога в неделю, ₸</label><input type="number" inputmode="numeric" id="foodSet"></div>
+      <div class="full"><label>Еда и дорога за период (откладывается с каждой ЗП)</label><input type="number" inputmode="numeric" id="foodSet"></div>
     </div>
+    <h3>Курсы валют</h3>
+    <div id="ratesBox"></div>
   </div>
 </section>
 
@@ -398,9 +407,15 @@ applyView();
 
 // Правила зарплаты и точки — у каждого аккаунта свои (Настройки → Работа)
 const DEFAULT_RULES = { percent: 20, minSales: 35000, minPay: 7000 };
-const KEEP_WEEKS = 5;          // текущая + 4 прошлые
+const KEEP_WEEKS = 5;          // текущий период + 4 прошлых
 const DAYS = ["Вс","Пн","Вт","Ср","Чт","Пт","Сб"];
-const CUR = { KZT: "₸", RUB: "₽" };
+const DAYS_FULL = ["воскресенье","понедельник","вторник","среда","четверг","пятница","суббота"];
+// валюты: код → [знак, название]
+const CURRENCIES = { KZT: ["₸", "Тенге"], RUB: ["₽", "Рубли"], USD: ["$", "Доллары"], EUR: ["€", "Евро"], UZS: ["сум", "Сумы"],
+  KGS: ["сом", "Сомы"], BYN: ["Br", "Бел. рубли"], UAH: ["₴", "Гривны"], CNY: ["¥", "Юани"], TRY: ["₺", "Лиры"], GEL: ["₾", "Лари"], AMD: ["֏", "Драмы"] };
+const CUR = new Proxy({}, { get: (_, c) => (CURRENCIES[c] || [c])[0] });
+// виды оплаты точки
+const PAY_TYPES = { percent: "% от продаж + минималка", fixed: "Фикса за смену", hourly: "Почасовая", fixedPercent: "Фикса + % от продаж" };
 
 // ---------- даты и числа ----------
 function iso(d) { return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
@@ -410,10 +425,10 @@ function mondayOf(s) { const d = parse(s); const wd = (d.getDay()+6)%7; d.setDat
 function fmtDate(s) { const d = parse(s); return DAYS[d.getDay()] + " " + String(d.getDate()).padStart(2,"0") + "." + String(d.getMonth()+1).padStart(2,"0"); }
 function dm(s) { return fmtDate(s).slice(3); }
 function n(x) { return Math.round(x).toLocaleString("ru-RU"); }
-function money(x, cur) { return n(x) + " " + CUR[cur || "KZT"]; }
+function money(x, cur) { return n(x) + " " + CUR[cur || BASE()]; }
 function today() { return iso(new Date()); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
-function weekLabel(k) { return dm(k) + "–" + dm(addDays(k, 6)); }
+function weekLabel(k) { return dm(k) + "–" + dm(periodEnd(k)); }
 
 // ---------- хранилище ----------
 // ---------- хранилище ----------
@@ -442,8 +457,61 @@ function SET() {
     for (const i of d.items || []) add(i.point);
     d.settings = { ...DEFAULT_RULES, points: pts };
   }
-  return d.settings;
+  const R = d.settings;
+  if (!R.currency) R.currency = "KZT";
+  if (!R.pointCfg) R.pointCfg = {};
+  if (!R.period) R.period = { type: "week", startDow: 1, anchor: "2026-01-05", monthStart: 1, payDelay: 1, reportWhen: "end" };
+  if (!R.extraLabel) R.extraLabel = "Курьер";
+  if (!R.report) R.report = { mode: "simple", group: true, shifts: true, sales: true, extras: true, advances: true, total: true };
+  return R;
 }
+function BASE() { const d = D(); return d && d.settings ? (d.settings.currency || "KZT") : "KZT"; }
+function rateOf(cur) { return !cur || cur === BASE() ? 1 : (Number(D().rates[cur]) || 1); }
+function toBase(amount, cur) { return amount * rateOf(cur); }
+// настройки точки (вид оплаты, валюта); у старых точек — общие правила как раньше
+function cfgOf(point) {
+  const R = SET();
+  return { type: "percent", percent: R.percent, minSales: R.minSales, minPay: R.minPay, fixed: 0, hourly: 0, currency: BASE(), ...(R.pointCfg[point] || {}) };
+}
+function pointCfgEdit(point) { const R = SET(); return R.pointCfg[point] || (R.pointCfg[point] = cfgOf(point)); }
+const needsSales = t => t === "percent" || t === "fixedPercent";
+const needsHours = t => t === "hourly";
+function shiftMissing(s) { const t = cfgOf(s.point).type; return (needsSales(t) && (s.sales === null || s.sales === undefined)) || (needsHours(t) && !s.hours); }
+function shiftCur(s) { return cfgOf(s.point).currency; }
+
+// ---------- периоды выплаты ----------
+// Период — с какого по какое число считается одна зарплата; ключ периода — дата его начала.
+function PER() { return SET().period; }
+function periodStart(date) {
+  const P = PER(), x = parse(date);
+  if (P.type === "month") {
+    const m = Math.max(1, Math.min(28, P.monthStart || 1));
+    if (x.getDate() < m) x.setMonth(x.getMonth() - 1);
+    x.setDate(m); return iso(x);
+  }
+  if (P.type === "halfmonth") { x.setDate(x.getDate() <= 15 ? 1 : 16); return iso(x); }
+  const back = (x.getDay() - (P.startDow ?? 1) + 7) % 7;
+  let st = addDays(date, -back);
+  if (P.type === "2weeks") {
+    const a = parse(P.anchor || "2026-01-05"), diff = Math.round((parse(st) - a) / 864e5 / 7);
+    if (((diff % 2) + 2) % 2 === 1) st = addDays(st, -7);
+  }
+  return st;
+}
+function nextPeriod(k) {
+  const P = PER();
+  if (P.type === "month") { const x = parse(k); x.setMonth(x.getMonth() + 1); return iso(x); }
+  if (P.type === "halfmonth") { const x = parse(k); if (x.getDate() === 1) x.setDate(16); else { x.setMonth(x.getMonth() + 1); x.setDate(1); } return iso(x); }
+  return addDays(k, P.type === "2weeks" ? 14 : 7);
+}
+function prevPeriod(k) { return periodStart(addDays(k, -1)); }
+function periodEnd(k) { return addDays(nextPeriod(k), -1); }
+function payDate(k) { return addDays(periodEnd(k), Number(PER().payDelay) || 0); }
+// период, зарплату за который платят в день P
+function periodForPay(P) { return periodStart(addDays(P, -(Number(PER().payDelay) || 0))); }
+// день, когда отправлять отчёт за период
+function reportDate(k) { return PER().reportWhen === "pay" ? payDate(k) : periodEnd(k); }
+function periodName() { return { week: "неделя", "2weeks": "2 недели", month: "месяц", halfmonth: "полмесяца" }[PER().type]; }
 function points() { return SET().points; }
 // точки для показа: из настроек + удалённые, если по ним ещё есть данные
 function pointsWith(extra) { const out = points().slice(); for (const p of extra) if (p && !out.includes(p)) out.push(p); return out; }
@@ -464,7 +532,7 @@ function migrateAdvances() {
 }
 
 function prune() {
-  const oldest = addDays(mondayOf(today()), -7*(KEEP_WEEKS-1));
+  let oldest = periodStart(today()); for (let i = 1; i < KEEP_WEEKS; i++) oldest = prevPeriod(oldest);
   for (const k of Object.keys(data.weeks)) if (k < oldest) delete data.weeks[k];
   if (data.debts && data.debts.plan) for (const k of Object.keys(data.debts.plan.weeks)) if (k < oldest) delete data.debts.plan.weeks[k];
 }
@@ -475,14 +543,25 @@ function store() {
 function save() { W().updatedAt = Date.now(); prune(); store(); scheduleSync(); if (typeof updateBadge === "function") updateBadge(); }       // изменилась неделя
 function saveDebts() { D().updatedAt = Date.now(); store(); scheduleSync(); if (typeof planDirty === "function") planDirty(); if (typeof updateBadge === "function") { updateBadge(); schedulePushLater(); } }           // изменились долги
 
-let week = mondayOf(today());
+let week = "";  // начало выбранного периода; задаётся после входа (нужны настройки)
 function W() { return data.weeks[week] || (data.weeks[week] = { shifts: [] }); }
 
 // ---------- расчёт зарплаты ----------
+// оплата смены в валюте её точки
 function shiftPay(s) {
-  const R = SET();
-  if (s.sales === null || s.sales === "" || s.sales === undefined) return R.minPay; // продажи ещё не внесены
-  return Number(s.sales) < R.minSales ? R.minPay : Number(s.sales) * R.percent / 100;
+  const c = cfgOf(s.point), sales = Number(s.sales) || 0, noSales = s.sales === null || s.sales === "" || s.sales === undefined;
+  if (c.type === "fixed") return Number(c.fixed) || 0;
+  if (c.type === "hourly") return (Number(s.hours) || 0) * (Number(c.hourly) || 0);
+  if (c.type === "fixedPercent") return (Number(c.fixed) || 0) + sales * (Number(c.percent) || 0) / 100;
+  if (noSales) return Number(c.minPay) || 0; // продажи ещё не внесены — по минималке
+  return sales < (Number(c.minSales) || 0) ? (Number(c.minPay) || 0) : sales * (Number(c.percent) || 0) / 100;
+}
+// короткое описание смены: продажи / часы / фикса
+function shiftDetail(s, html) {
+  const t = cfgOf(s.point).type, warn = x => html ? "<span class='warn'>" + x + "</span>" : x;
+  if (needsHours(t)) return s.hours ? n(s.hours) + " ч" : warn("часы не внесены");
+  if (needsSales(t)) return s.sales === null || s.sales === undefined ? warn("не внесено") : n(s.sales);
+  return "";
 }
 
 // ---------- расчёт долгов ----------
@@ -491,10 +570,10 @@ function bossOf(point) { return D().people.find(p => (p.points || []).includes(p
 // Начальник точки; если ещё не указан — создаём «Начальник ТОЧКА» (имя можно поменять во вкладке «Долги»)
 function ensureBoss(point) {
   let b = bossOf(point);
-  if (!b) { b = { id: uid(), name: "Начальник " + point, currency: "KZT", points: [point] }; D().people.push(b); }
+  if (!b) { b = { id: uid(), name: "Начальник " + point, currency: cfgOf(point).currency, points: [point] }; D().people.push(b); }
   return b;
 }
-function toKZT(amount, cur) { return cur === "RUB" ? amount * D().rates.RUB : amount; }
+function toKZT(amount, cur) { return toBase(amount, cur); } // старое имя: «в основную валюту»
 const PRIORITY = { high: ["Срочно", 0], normal: ["Обычно", 1], low: ["Потом", 2] };
 function prioRank(i) { return (PRIORITY[i.priority] || PRIORITY.normal)[1]; }
 // порядок для автоплана: сначала приоритет, потом срок
@@ -560,7 +639,7 @@ function numInput(val, placeholder, onChange) {
 }
 function dateInput(val, onChange, limitWeek) {
   const i = el("input", { type: "date", value: val || "" });
-  if (limitWeek) { i.min = week; i.max = addDays(week, 6); }
+  if (limitWeek) { i.min = week; i.max = periodEnd(week); }
   if (onChange) i.onchange = () => onChange(i.value);
   return i;
 }
@@ -579,21 +658,24 @@ function render() {
   for (const s of w.shifts) {
     const pay = el("div");
     const head = el("span"), amt = el("b");
+    const c = cfgOf(s.point), cur = c.currency;
     const upd = () => {
+      const det = shiftDetail(s, true);
+      head.innerHTML = fmtDate(s.date) + " · " + s.point + (det ? " · " + det : "");
+      amt.textContent = money(shiftPay(s), cur);
       const noSales = s.sales === null || s.sales === undefined;
-      head.innerHTML = fmtDate(s.date) + " · " + s.point + " · " + (noSales ? "<span class='warn'>не внесено</span>" : n(s.sales));
-      amt.textContent = money(shiftPay(s));
-      pay.innerHTML = "<b>" + money(shiftPay(s)) + "</b> <span class='muted'>" +
-        (noSales ? "минималка, продажи не внесены" : (s.sales < SET().minSales ? "минималка" : SET().percent + "%")) +
-        (s.courier ? " · курьер +" + money(s.courier) : "") + "</span>";
+      const how = c.type === "percent" ? (noSales ? "минималка, продажи не внесены" : (s.sales < c.minSales ? "минималка" : c.percent + "%"))
+        : c.type === "fixed" ? "фикса" : c.type === "hourly" ? n(c.hourly) + " " + CUR[cur] + "/ч" : "фикса + " + c.percent + "%";
+      pay.innerHTML = "<b>" + money(shiftPay(s), cur) + "</b> <span class='muted'>" + how +
+        (s.courier ? " · " + SET().extraLabel.toLowerCase() + " +" + money(s.courier, cur) : "") + "</span>";
       renderTotals();
     };
     const g = el("div", { class: "grid" },
       field("Дата", dateInput(s.date, v => { if (v) { s.date = v; save(); render(); } }, true)),
-      field("Точка", pointSelect(s.point, v => { s.point = v; save(); renderTotals(); })),
-      field("Продажи, ₸", numInput(s.sales, "не внесено", v => { s.sales = v; save(); upd(); })),
-      field("Курьер (платил сам), ₸", numInput(s.courier, "0", v => { s.courier = v || 0; save(); upd(); }))
-    );
+      field("Точка", pointSelect(s.point, v => { s.point = v; save(); render(); })));
+    if (needsSales(c.type)) g.append(field("Продажи, " + CUR[cur], numInput(s.sales, "не внесено", v => { s.sales = v; save(); upd(); })));
+    if (needsHours(c.type)) g.append(field("Часы", numInput(s.hours, "0", v => { s.hours = v; save(); upd(); })));
+    g.append(field(SET().extraLabel + " (платил сам), " + CUR[cur], numInput(s.courier, "0", v => { s.courier = v || 0; save(); upd(); })));
     g.style.marginTop = "8px";
     const det = el("details", { class: "shift" });
     if (openShifts.has(s.id)) det.open = true;
@@ -609,11 +691,11 @@ function render() {
   const advs = D().items.filter(i => i.advance && i.week === week);
   if (!advs.length) ab.innerHTML = '<div class="muted">Авансов нет</div>';
   for (const a of advs) {
-    const head = el("div", { html: "<b>" + money(a.amount || 0) + "</b> <span class='muted'>долг: " + (person(a.personId) || {}).name + "</span>" });
+    const head = el("div", { html: "<b>" + money(a.amount || 0, (person(a.personId) || {}).currency) + "</b> <span class='muted'>долг: " + (person(a.personId) || {}).name + "</span>" });
     const g = el("div", { class: "grid" },
       field("Дата", dateInput(a.date, v => { if (v) { a.date = v; saveDebts(); } }, true)),
       field("Точка (кто выдал)", pointSelect(a.point, v => { a.point = v; a.personId = ensureBoss(v).id; saveDebts(); render(); })),
-      field("Сумма, ₸", numInput(a.amount, "0", v => { a.amount = v || 0; head.querySelector("b").textContent = money(a.amount); saveDebts(); renderTotals(); }))
+      field("Сумма, " + CUR[(person(a.personId) || {}).currency || BASE()], numInput(a.amount, "0", v => { a.amount = v || 0; head.querySelector("b").textContent = money(a.amount, (person(a.personId) || {}).currency); saveDebts(); renderTotals(); }))
     );
     g.style.marginTop = "8px";
     ab.append(el("div", { class: "item" },
@@ -625,15 +707,16 @@ function render() {
 function weekSummary(k) {
   const w = data.weeks[k] || { shifts: [] };
   const by = {};
-  const get = p => by[p] || (by[p] = { pay: 0, courier: 0, ded: 0, shifts: [] });
+  const get = p => by[p] || (by[p] = { pay: 0, courier: 0, ded: 0, shifts: [], cur: cfgOf(p).currency });
   for (const s of w.shifts) { const r = get(s.point); r.pay += shiftPay(s); r.courier += Number(s.courier) || 0; r.shifts.push(s); }
   const pays = weekPayments(k);
-  for (const x of pays) if (x.deduction) get(x.point).ded += Number(x.kzt) || 0;
+  // вычет хранится в основной валюте — переводим в валюту точки
+  for (const x of pays) if (x.deduction) { const r = get(x.point); r.ded += (Number(x.kzt) || 0) / rateOf(r.cur); }
   let pay = 0, courier = 0, ded = 0;
-  for (const r of Object.values(by)) { pay += r.pay; courier += r.courier; ded += r.ded; }
+  for (const r of Object.values(by)) { pay += toBase(r.pay, r.cur); courier += toBase(r.courier, r.cur); ded += toBase(r.ded, r.cur); }
   const other = pays.filter(x => !x.deduction);
-  // траты с этой зарплаты лежат в плане на понедельник выплаты (неделя + 7 дней)
-  const pw = D().plan && D().plan.weeks[addDays(k, 7)];
+  // траты с этой зарплаты лежат в плане на день её выплаты
+  const pw = D().plan && D().plan.weeks[payDate(k)];
   const expenses = pw ? (pw.lines || []).filter(l => l.kind === "expense") : [];
   const spent = other.reduce((s, x) => s + (Number(x.kzt) || 0), 0) + expenses.reduce((s, l) => s + (Number(l.amount) || 0), 0);
   const payout = pay + courier - ded;
@@ -645,12 +728,14 @@ function renderTotals() {
   let rows = "";
   for (const p of pointsWith(Object.keys(S.by))) if (S.by[p]) {
     const r = S.by[p];
-    rows += `<tr><td>${p}</td><td>${money(r.pay)}</td><td class="plus">${r.courier ? "+"+money(r.courier) : "—"}</td><td class="minus">${r.ded ? "−"+money(r.ded) : "—"}</td><td><b>${money(r.pay + r.courier - r.ded)}</b></td></tr>`;
+    const m = x => money(x, r.cur);
+    rows += `<tr><td>${p}</td><td>${m(r.pay)}</td><td class="plus">${r.courier ? "+"+m(r.courier) : "—"}</td><td class="minus">${r.ded ? "−"+m(r.ded) : "—"}</td><td><b>${m(r.pay + r.courier - r.ded)}</b></td></tr>`;
   }
-  document.getElementById("byPoint").innerHTML = rows ? "<tr><th>Точка</th><th>ЗП</th><th>Курьер</th><th>Вычет</th><th>Итого</th></tr>" + rows : "";
-  document.getElementById("total").textContent = money(S.payout);
-  const pending = W().shifts.filter(s => s.sales === null || s.sales === undefined).length;
-  document.getElementById("totalNote").textContent = pending ? `Без продаж: ${pending} смен(ы), посчитаны по минималке` : "";
+  document.getElementById("byPoint").innerHTML = rows ? "<tr><th>Точка</th><th>ЗП</th><th>" + SET().extraLabel + "</th><th>Вычет</th><th>Итого</th></tr>" + rows : "";
+  const multi = Object.values(S.by).some(r => r.cur !== BASE());
+  document.getElementById("total").textContent = (multi ? "≈ " : "") + money(S.payout);
+  const pending = W().shifts.filter(shiftMissing).length;
+  document.getElementById("totalNote").textContent = (pending ? `Не внесены данные: ${pending} смен(ы)` : "") + (multi ? (pending ? " · " : "") + "итог переведён в " + CUR[BASE()] + " по курсу" : "");
 
   // куда уходит зарплата
   const sp = document.getElementById("spend"); sp.innerHTML = "";
@@ -659,7 +744,7 @@ function renderTotals() {
   sp.append(line("Еда и дорога", "−" + money(S.food)));
   for (const x of S.other) {
     const p = person(x.personId) || { name: "?" };
-    const txt = p.name + (p.currency === "RUB" ? ` (${money(x.amount, "RUB")})` : "");
+    const txt = p.name + (p.currency && p.currency !== BASE() ? ` (${money(x.amount, p.currency)})` : "");
     const row = el("div", { class: "line" }, el("span", { textContent: txt }),
       el("span", {}, "−" + money(x.kzt), el("button", { class: "del small", textContent: "✕", onclick: () => {
         if (confirm("Удалить платёж?")) { D().payments = D().payments.filter(y => y !== x); saveDebts(); render(); renderDebts(); } } })));
@@ -668,7 +753,7 @@ function renderTotals() {
   for (const l of S.expenses) {
     sp.append(el("div", { class: "line" }, el("span", { textContent: (l.title || "Трата") + (l.done ? "" : " (план)") }),
       el("span", {}, "−" + money(l.amount), el("button", { class: "del small", textContent: "✕", onclick: () => {
-        if (confirm("Удалить трату?")) { const w = planWeekEdit(addDays(week, 7)); w.lines = w.lines.filter(y => y !== l); saveDebts(); render(); renderDebts(); } } }))));
+        if (confirm("Удалить трату?")) { const w = planWeekEdit(payDate(week)); w.lines = w.lines.filter(y => y !== l); saveDebts(); render(); renderDebts(); } } }))));
   }
   for (const x of weekPayments(week).filter(x => x.deduction)) {
     const p = person(x.personId) || { name: "?" };
@@ -680,42 +765,89 @@ function renderTotals() {
 }
 
 // ---------- отчёт начальству ----------
+// Два режима (⚙️ → Отчёт): «простой» с галочками и «шаблон» с метками {…}.
+const REPORT_TPL_DEFAULT = {
+  head: "Отчёт за {период}",
+  group: "{точка}:\n{смены}\nИтого {точка}: {зп}\n{доп_название}: +{доп}\nАванс: −{аванс}\nИтого {точка} с учётом {учёт}: {итог}\n{взял_аванс}",
+  shift: "{день} — {детали} → {оплата}",
+  foot: "Всего: {всего}\nВсего к выплате с учётом {учёт_всего}: {к_выплате}",
+};
 function extrasText(courier, adv) {
-  return [adv ? "аванса" : "", courier ? "курьера" : ""].filter(Boolean).join(" и ");
+  return [adv ? "аванса" : "", courier ? SET().extraLabel.toLowerCase() + "а" : ""].filter(Boolean).join(" и ");
 }
-function buildReport() {
-  const S = weekSummary(week);
-  const lines = ["Отчёт за " + dm(week) + " – " + dm(addDays(week,6))];
-  // точки одного владельца (начальника) идут одним блоком; долги в отчёт не пишем
-  const groups = [];
+// группы точек: точки одного начальника и с одной валютой — вместе
+function reportGroups(S) {
+  const groups = [], R = SET().report;
   for (const p of pointsWith([...Object.keys(S.by), ...D().items.filter(i => i.advance && i.week === week).map(i => i.point)])) {
-    const boss = bossOf(p), key = boss ? "boss:" + boss.id : "pt:" + p;
+    const boss = bossOf(p), cur = cfgOf(p).currency, key = (R.group !== false && boss ? "boss:" + boss.id : "pt:" + p) + ":" + cur;
     let g = groups.find(x => x.key === key);
-    if (!g) groups.push(g = { key, points: [] });
+    if (!g) groups.push(g = { key, points: [], cur });
     g.points.push(p);
   }
-  for (const g of groups) {
+  return groups.map(g => {
     const pts = g.points.filter(p => S.by[p] || D().items.some(i => i.advance && i.week === week && i.point === p));
-    if (!pts.length) continue;
-    const name = pts.join(" + "), many = pts.length > 1;
-    const R = { pay: 0, courier: 0, ded: 0, shifts: [] };
-    for (const p of pts) if (S.by[p]) { R.pay += S.by[p].pay; R.courier += S.by[p].courier; R.ded += S.by[p].ded; R.shifts.push(...S.by[p].shifts); }
-    lines.push("", name + ":");
-    for (const s of R.shifts.sort((a,b) => a.date.localeCompare(b.date))) {
-      const noSales = s.sales === null || s.sales === undefined;
-      lines.push(fmtDate(s.date) + (many ? " · " + s.point : "") + " — " + (noSales ? "не внесено" : n(s.sales)) + " → " + n(shiftPay(s)));
+    const R2 = { pay: 0, courier: 0, ded: 0, shifts: [] };
+    for (const p of pts) if (S.by[p]) { R2.pay += S.by[p].pay; R2.courier += S.by[p].courier; R2.ded += S.by[p].ded; R2.shifts.push(...S.by[p].shifts); }
+    R2.shifts.sort((a, b) => a.date.localeCompare(b.date));
+    const advs = D().items.filter(i => i.advance && i.week === week && pts.includes(i.point));
+    return { ...R2, pts, name: pts.join(" + "), many: pts.length > 1, cur: g.cur, advs };
+  }).filter(g => g.pts.length);
+}
+// подставить метки; строка, где метка оказалась пустой, убирается целиком
+function fillTpl(tpl, vals) {
+  return tpl.split("\n").map(line => {
+    let empty = false;
+    const out = line.replace(/\{([^{}]+)\}/g, (m, k) => {
+      if (!(k in vals)) return m;
+      const v = vals[k];
+      if (v === "" || v === null || v === undefined) { empty = true; return ""; }
+      return v;
+    });
+    return empty ? null : out.replace(/ —  → /, " → ");
+  }).filter(x => x !== null).join("\n");
+}
+function buildReport() {
+  const S = weekSummary(week), R = SET().report, groups = reportGroups(S);
+  const allCur = [...new Set(groups.map(g => g.cur))], oneCur = allCur.length <= 1 ? (allCur[0] || BASE()) : null;
+  const sum = k => groups.reduce((s, g) => s + g[k], 0);
+  const totPay = oneCur ? sum("pay") : S.pay, totC = oneCur ? sum("courier") : S.courier, totD = oneCur ? sum("ded") : S.ded, tc = oneCur || BASE();
+  if (R.mode === "template") {
+    const T = { ...REPORT_TPL_DEFAULT, ...(R.tpl || {}) };
+    const common = { "период": weekLabel(week), "начало": dm(week), "конец": dm(periodEnd(week)), "выплата": fmtDate(payDate(week)) };
+    const parts = [fillTpl(T.head, common)];
+    for (const g of groups) {
+      const shifts = g.shifts.map(s => fillTpl(T.shift, { "день": fmtDate(s.date) + (g.many ? " · " + s.point : ""), "дата": dm(s.date), "точка": s.point,
+        "продажи": s.sales === null || s.sales === undefined ? "не внесено" : n(s.sales), "часы": s.hours ? n(s.hours) : "", "детали": shiftDetail(s, false),
+        "оплата": n(shiftPay(s)) })).join("\n");
+      parts.push("", fillTpl(T.group, { ...common, "точка": g.name, "смены": shifts, "кол_смен": String(g.shifts.length), "зп": money(g.pay, g.cur),
+        "доп_название": SET().extraLabel, "доп": g.courier ? n(g.courier) : "", "аванс": g.ded ? n(g.ded) : "",
+        "учёт": g.courier || g.ded ? extrasText(g.courier, g.ded) : "", "итог": g.courier || g.ded ? money(g.pay + g.courier - g.ded, g.cur) : "",
+        "взял_аванс": g.advs.map(a => "Взял аванс " + dm(a.date) + ": " + money(a.amount, (person(a.personId) || {}).currency)).join("\n") }));
     }
-    lines.push("Итого " + name + ": " + n(R.pay) + " ₸");
-    if (R.courier || R.ded) {
-      if (R.courier) lines.push("Курьер: +" + n(R.courier));
-      if (R.ded) lines.push("Аванс: −" + n(R.ded));
-      lines.push("Итого " + name + " с учётом " + extrasText(R.courier, R.ded) + ": " + n(R.pay + R.courier - R.ded) + " ₸");
-    }
-    for (const a of D().items.filter(i => i.advance && i.week === week && pts.includes(i.point)))
-      lines.push("Взял аванс " + dm(a.date) + (many ? " · " + a.point : "") + ": " + n(a.amount) + " ₸");
+    parts.push("", fillTpl(T.foot, { ...common, "всего": (oneCur ? "" : "≈ ") + money(totPay, tc), "учёт_всего": totC || totD ? extrasText(totC, totD) : "",
+      "к_выплате": totC || totD ? (oneCur ? "" : "≈ ") + money(totPay + totC - totD, tc) : "" }));
+    return parts.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   }
-  lines.push("", "Всего: " + n(S.pay) + " ₸");
-  if (S.courier || S.ded) lines.push("Всего к выплате с учётом " + extrasText(S.courier, S.ded) + ": " + n(S.payout) + " ₸");
+  // простой режим
+  const lines = ["Отчёт за " + dm(week) + " – " + dm(periodEnd(week))];
+  for (const g of groups) {
+    lines.push("", g.name + ":");
+    if (R.shifts !== false) for (const s of g.shifts) {
+      const det = R.sales !== false ? shiftDetail(s, false) : "";
+      lines.push(fmtDate(s.date) + (g.many ? " · " + s.point : "") + (det ? " — " + det : "") + " → " + n(shiftPay(s)));
+    }
+    lines.push("Итого " + g.name + ": " + money(g.pay, g.cur));
+    if (R.extras !== false && (g.courier || g.ded)) {
+      if (g.courier) lines.push(SET().extraLabel + ": +" + n(g.courier));
+      if (g.ded) lines.push("Аванс: −" + n(g.ded));
+      lines.push("Итого " + g.name + " с учётом " + extrasText(g.courier, g.ded) + ": " + money(g.pay + g.courier - g.ded, g.cur));
+    }
+    if (R.advances !== false) for (const a of g.advs) lines.push("Взял аванс " + dm(a.date) + (g.many ? " · " + a.point : "") + ": " + money(a.amount, (person(a.personId) || {}).currency));
+  }
+  if (R.total !== false && groups.length) {
+    lines.push("", "Всего: " + (oneCur ? "" : "≈ ") + money(totPay, tc));
+    if (R.extras !== false && (totC || totD)) lines.push("Всего к выплате с учётом " + extrasText(totC, totD) + ": " + (oneCur ? "" : "≈ ") + money(totPay + totC - totD, tc));
+  }
   return lines.join("\n");
 }
 document.getElementById("copyReport").onclick = async () => {
@@ -735,7 +867,7 @@ function lastPoint() {
 }
 function defaultDate() {
   const t = today();
-  return (t >= week && t <= addDays(week,6)) ? t : week;
+  return (t >= week && t <= periodEnd(week)) ? t : week;
 }
 function needPoints() { if (points().length) return false; alert("Сначала добавь точку: меню → Настройки → Работа"); showSection("settings"); return true; }
 document.getElementById("addShift").onclick = () => {
@@ -743,9 +875,9 @@ document.getElementById("addShift").onclick = () => {
   const w = W();
   let d = defaultDate();
   const used = new Set(w.shifts.map(s => s.date));
-  if (used.has(d)) for (let i = 0; i < 7; i++) { const c = addDays(week, i); if (!used.has(c)) { d = c; break; } }
+  if (used.has(d)) for (let c = week; c <= periodEnd(week); c = addDays(c, 1)) if (!used.has(c)) { d = c; break; }
   const id = uid(); openShifts.add(id);
-  w.shifts.push({ id, date: d, point: lastPoint(), sales: null, courier: 0 });
+  w.shifts.push({ id, date: d, point: lastPoint(), sales: null, hours: null, courier: 0 });
   save(); render();
 };
 document.getElementById("addAdv").onclick = () => {
@@ -754,7 +886,7 @@ document.getElementById("addAdv").onclick = () => {
   D().items.push({ id: uid(), personId: ensureBoss(point).id, title: "Аванс", amount: 0, date: defaultDate(), due: "", week, point, advance: true });
   saveDebts(); render();
 };
-document.getElementById("expFromWeek").onclick = () => expenseForm(document.getElementById("payFromWeekForm"), addDays(week, 7), () => { render(); renderDebts(); }, true);
+document.getElementById("expFromWeek").onclick = () => expenseForm(document.getElementById("payFromWeekForm"), payDate(week), () => { render(); renderDebts(); }, true);
 document.getElementById("payFromWeek").onclick = () => payForm(document.getElementById("payFromWeekForm"), { week });
 
 function closeForms() { for (const id of ["payFromWeekForm", "addDebtForm"]) document.getElementById(id).innerHTML = ""; }
@@ -768,11 +900,11 @@ function payForm(box, opts) {
   const people = D().people;
   const st = { personId: opts.personId || (people.find(p => personBalance(p, paid).left > 0) || people[0]).id,
                itemId: "", amount: null, kzt: null, kztManual: false, deduction: true, point: "", date: today(),
-               week: opts.week !== undefined ? opts.week : addDays(mondayOf(today()), -7) };
+               week: opts.week !== undefined ? opts.week : prevPeriod(periodStart(today())) };
   const f = el("div", { class: "form" });
   const draw = () => {
     f.innerHTML = "";
-    const p = person(st.personId), isBoss = (p.points || []).length > 0, rub = p.currency === "RUB";
+    const p = person(st.personId), isBoss = (p.points || []).length > 0, rub = !!p.currency && p.currency !== BASE(), rate = rateOf(p.currency);
     if (!isBoss) st.deduction = false;
     if (isBoss && !p.points.includes(st.point)) st.point = p.points[0];
     const openItems = D().items.filter(i => i.personId === p.id && i.amount - paid[i.id] > 0).sort(itemOrder);
@@ -784,11 +916,11 @@ function payForm(box, opts) {
     else g.append(el("div"));
     const kztIn = numInput(st.kzt, "0", v => { st.kzt = v; st.kztManual = true; });
     g.append(field("Сумма, " + CUR[p.currency], numInput(st.amount, "0", v => {
-      st.amount = v; if (rub && !st.kztManual) { st.kzt = v ? Math.round(v * D().rates.RUB) : null; kztIn.value = st.kzt || ""; } })));
-    if (rub) g.append(field("Списать в тенге, ₸", kztIn));
+      st.amount = v; if (rub && !st.kztManual) { st.kzt = v ? Math.round(v * rate) : null; kztIn.value = st.kzt || ""; } })));
+    if (rub) g.append(field("Списать в " + CUR[BASE()] + " (по курсу)", kztIn));
     g.append(field("Дата", dateInput(st.date, v => st.date = v)));
     if (opts.week === undefined) {
-      const weeks = [...new Set([...Object.keys(data.weeks), addDays(mondayOf(today()), -7), mondayOf(today())])].sort().reverse();
+      const weeks = [...new Set([...Object.keys(data.weeks), prevPeriod(periodStart(today())), periodStart(today())])].sort().reverse();
       g.append(field("Из зарплаты", select([...weeks.map(k => [k, "ЗП " + weekLabel(k)]), ["", "Не из зарплаты"]], st.week, v => { st.week = v; draw(); })));
     }
     f.append(g);
@@ -800,7 +932,7 @@ function payForm(box, opts) {
     f.append(el("div", { class: "actions", style: "margin-top:10px" },
       el("button", { textContent: "Сохранить", onclick: () => {
         if (!st.amount) { alert("Введи сумму"); return; }
-        const kzt = rub ? (st.kzt || Math.round(st.amount * D().rates.RUB)) : st.amount;
+        const kzt = rub ? (st.kzt || Math.round(st.amount * rate)) : st.amount;
         D().payments.push({ id: uid(), personId: p.id, itemId: st.itemId || null, date: st.date || today(), amount: st.amount, kzt,
           week: st.week || null, deduction: !!(isBoss && st.week && st.deduction), point: (isBoss && st.deduction) ? st.point : null });
         saveDebts(); box.innerHTML = ""; render(); renderDebts();
@@ -813,16 +945,18 @@ function payForm(box, opts) {
 // ================= ДОЛГИ =================
 function renderDebts() {
   const d = D(), paid = allocate();
-  let leftKZT = 0, totalKZT = 0, leftRUB = 0;
+  let leftKZT = 0, totalKZT = 0;
+  const foreign = {};
   for (const it of d.items) {
     const p = person(it.personId); if (!p) continue;
     const left = Math.max(0, it.amount - paid[it.id]);
     leftKZT += toKZT(left, p.currency); totalKZT += toKZT(it.amount, p.currency);
-    if (p.currency === "RUB") leftRUB += left;
+    if (p.currency && p.currency !== BASE() && left > 0) foreign[p.currency] = (foreign[p.currency] || 0) + left;
   }
   document.getElementById("debtTotal").textContent = money(leftKZT);
-  document.getElementById("debtTotalAlt").textContent = "≈ " + money(leftKZT / d.rates.RUB, "RUB") + " · ≈ $" + (leftKZT / d.rates.USD).toFixed(2) +
-    (leftRUB ? " · из них в рублях " + money(leftRUB, "RUB") : "");
+  const alt = Object.keys(d.rates).filter(c => c !== BASE() && d.rates[c] > 0).map(c => "≈ " + money(leftKZT / d.rates[c], c));
+  const fr = Object.entries(foreign).map(([c, v]) => money(v, c));
+  document.getElementById("debtTotalAlt").textContent = alt.join(" · ") + (fr.length ? (alt.length ? " · " : "") + "в другой валюте: " + fr.join(", ") : "");
   const pct = totalKZT ? Math.round((1 - leftKZT / totalKZT) * 100) : 0;
   document.getElementById("debtBar").style.width = pct + "%";
   document.getElementById("debtPaid").textContent = "Отдано " + money(totalKZT - leftKZT) + " из " + money(totalKZT) + " (" + pct + "%)";
@@ -875,7 +1009,7 @@ function renderDebts() {
     const det = el("details");
     if (openPeople.has(p.id)) det.open = true;
     det.ontoggle = () => det.open ? openPeople.add(p.id) : openPeople.delete(p.id);
-    const sum = b.left > 0 ? money(b.left, p.currency) + (p.currency === "RUB" ? " <span class='muted'>≈" + money(toKZT(b.left, "RUB")) + "</span>" : "")
+    const sum = b.left > 0 ? money(b.left, p.currency) + (p.currency && p.currency !== BASE() ? " <span class='muted'>≈" + money(toKZT(b.left, p.currency)) + "</span>" : "")
                            : (b.total ? "<span class='done'>закрыт ✓</span>" : "<span class='muted'>нет долга</span>");
     det.append(el("summary", {}, el("span", { textContent: p.name + ((p.points || []).length ? " · " + p.points.join(", ") : "") }), el("span", { html: sum })));
     const inner = el("div", { style: "margin-top:8px" });
@@ -905,7 +1039,7 @@ function renderDebts() {
         const it = x.itemId && d.items.find(i => i.id === x.itemId);
         const info = dm(x.date) + (it ? " · " + it.title : "") + (x.deduction ? " · вычет из ЗП" : x.week ? " · из ЗП " + weekLabel(x.week) : "");
         inner.append(el("div", { class: "line" }, el("span", { class: "muted", textContent: info }),
-          el("span", {}, money(x.amount, p.currency) + (p.currency === "RUB" ? " (" + money(x.kzt) + ")" : ""),
+          el("span", {}, money(x.amount, p.currency) + (p.currency && p.currency !== BASE() ? " (" + money(x.kzt) + ")" : ""),
             el("button", { class: "del small", textContent: "✕", onclick: () => {
               if (confirm("Удалить платёж?")) { d.payments = d.payments.filter(y => y !== x); saveDebts(); renderDebts(); render(); } } }))));
       }
@@ -920,9 +1054,6 @@ function renderDebts() {
     box.append(det);
   }
 
-  for (const [id, key] of [["rateRUB", "RUB"], ["rateUSD", "USD"]]) {
-    const i = document.getElementById(id); if (document.activeElement !== i) i.value = d.rates[key];
-  }
   const fi = document.getElementById("foodSet"); if (document.activeElement !== fi) fi.value = d.food;
 }
 const openPeople = new Set();
@@ -933,7 +1064,7 @@ function fullDate(s) { return dm(s) + "." + parse(s).getFullYear(); }
 // форма нового долга
 function debtForm(box, personId) {
   box.innerHTML = "";
-  const st = { personId: personId || (D().people[0] || { id: "__new" }).id, name: "", currency: "KZT", points: [], title: "", amount: null, date: today(), due: "" };
+  const st = { personId: personId || (D().people[0] || { id: "__new" }).id, name: "", currency: BASE(), points: [], title: "", amount: null, date: today(), due: "" };
   const f = el("div", { class: "form" });
   const draw = () => {
     f.innerHTML = "";
@@ -942,7 +1073,7 @@ function debtForm(box, personId) {
     g.append(field("Кому должен", select([...D().people.map(p => [p.id, p.name]), ["__new", "+ Новый человек…"]], st.personId, v => { st.personId = v; draw(); })));
     if (isNew) {
       g.append(field("Имя", el("input", { type: "text", value: st.name, oninput: e => st.name = e.target.value })));
-      g.append(field("Валюта", select([["KZT", "Тенге ₸"], ["RUB", "Рубли ₽"]], st.currency, v => { st.currency = v; draw(); })));
+      g.append(field("Валюта", currencySelect(st.currency, v => { st.currency = v; draw(); })));
       const free = points().filter(pt => !bossOf(pt));
       if (free.length) g.append(el("div", { class: "full" }, el("label", { textContent: "Начальник точки (если это начальник)" }),
         ...free.map(pt => el("label", { class: "check" }, el("input", { type: "checkbox", checked: st.points.includes(pt),
@@ -969,8 +1100,7 @@ function debtForm(box, personId) {
   draw(); box.append(f);
 }
 document.getElementById("addDebt").onclick = () => debtForm(document.getElementById("addDebtForm"));
-document.getElementById("rateRUB").oninput = e => { if (+e.target.value > 0) { D().rates.RUB = +e.target.value; saveDebts(); renderDebts(); } };
-document.getElementById("rateUSD").oninput = e => { if (+e.target.value > 0) { D().rates.USD = +e.target.value; saveDebts(); renderDebts(); } };
+function currencySelect(val, onChange) { return select(Object.entries(CURRENCIES).map(([c, v]) => [c, v[1] + " " + v[0]]), val, onChange); }
 document.getElementById("foodSet").oninput = e => { D().food = Math.max(0, +e.target.value || 0); saveDebts(); render(); renderDebts(); };
 
 
@@ -984,20 +1114,28 @@ function planWeekEdit(P) {
   return w;
 }
 // выплаты по понедельникам начиная с ближайшей (сегодня, если сегодня понедельник)
-function paydays() { let first = mondayOf(today()); if (first < today()) first = addDays(first, 7); return Array.from({ length: PLAN_WEEKS }, (_, i) => addDays(first, i * 7)); }
+function paydays() {
+  // ближайшие выплаты: начиная с той, что сегодня или позже
+  let k = prevPeriod(periodStart(today()));
+  while (payDate(k) < today()) k = nextPeriod(k);
+  const out = []; for (let i = 0; i < PLAN_WEEKS; i++) { out.push(payDate(k)); k = nextPeriod(k); }
+  return out;
+}
+// следующая выплата после P
+function nextPayday(P) { return payDate(nextPeriod(periodForPay(P))); }
 function daysInMonth(y, m) { return new Date(y, m + 1, 0).getDate(); }
-// ежемесячные платежи, которые надо оплатить с ЗП понедельника P: их дата попадает в P…P+6
+// ежемесячные платежи, которые надо оплатить с выплаты P: их дата попадает между P и следующей выплатой
 function recurFor(P) {
-  const out = [];
+  const out = [], end = nextPayday(P);
   for (const r of D().recurring || []) {
-    for (let i = 0; i < 7; i++) {
-      const dt = parse(addDays(P, i));
-      if (dt.getDate() === Math.min(r.day, daysInMonth(dt.getFullYear(), dt.getMonth()))) { out.push({ r, date: addDays(P, i) }); break; }
+    for (let dd = P; dd < end; dd = addDays(dd, 1)) {
+      const dt = parse(dd);
+      if (dt.getDate() === Math.min(r.day, daysInMonth(dt.getFullYear(), dt.getMonth()))) out.push({ r, date: dd });
     }
   }
   return out;
 }
-function lineKZT(l) { if (l.kind === "expense") return Number(l.amount) || 0; const p = person(l.personId); return p && p.currency === "RUB" ? (l.kzt || Math.round(l.amount * D().rates.RUB)) : l.amount; }
+function lineKZT(l) { if (l.kind === "expense") return Number(l.amount) || 0; const p = person(l.personId); return p && p.currency && p.currency !== BASE() ? (l.kzt || Math.round(l.amount * rateOf(p.currency))) : l.amount; }
 
 // Расчёт плана: остатки по неделям и сколько останется по каждому долгу
 function computePlan() {
@@ -1096,7 +1234,7 @@ function renderPlanWeeks() {
     if (W.P !== planSel) return; // неделя выбирается в окошке сверху
     const det = el("div", { class: "card" });
     const sumEl = el("span", { "data-left": W.P });
-    det.append(el("div", { class: "row", style: "font-weight:600" }, el("span", { textContent: "Выплата пн " + dm(W.P) + (idx === 0 ? " · ближайшая" : "") }), sumEl));
+    det.append(el("div", { class: "row", style: "font-weight:600" }, el("span", { textContent: "Выплата " + fmtDate(W.P).toLowerCase() + (idx === 0 ? " · ближайшая" : "") }), sumEl));
     const inner = el("div", { style: "margin-top:10px" });
     // ЗП недели
     const salIn = numInput(W.w.salary, d.planSalary ? "средняя: " + n(d.planSalary) : "0", v => { planWeekEdit(W.P).salary = v; saveDebts(); });
@@ -1124,7 +1262,7 @@ function renderPlanWeeks() {
       const p = person(l.personId) || { name: "?", currency: "KZT" };
       const it = l.itemId && d.items.find(i => i.id === l.itemId);
       const txt = "<b>" + p.name + "</b>" + (it && it.title !== "Долг" ? " <span class='muted'>" + it.title + "</span>" : "") +
-        (p.currency === "RUB" ? " <span class='muted'>" + money(l.amount, "RUB") + "</span>" : "");
+        (p.currency && p.currency !== BASE() ? " <span class='muted'>" + money(l.amount, p.currency) + "</span>" : "");
       const actions = el("span", { style: "display:flex; gap:4px; align-items:center; justify-content:flex-end" },
         el("span", { class: l.done ? "done" : "", textContent: (l.done ? "✓ " : "−") + money(lineKZT(l)) }),
         l.done
@@ -1132,7 +1270,7 @@ function renderPlanWeeks() {
               D().payments = D().payments.filter(y => y.id !== l.paymentId); l.done = false; l.paymentId = null; saveDebts(); renderPlanTab(); renderDebts(); render(); } })
           : el("button", { class: "small", textContent: "Выполнено", onclick: () => {
               const pid = uid();
-              D().payments.push({ id: pid, personId: l.personId, itemId: l.itemId || null, date: today(), amount: l.amount, kzt: lineKZT(l), week: addDays(W.P, -7), deduction: false, point: null });
+              D().payments.push({ id: pid, personId: l.personId, itemId: l.itemId || null, date: today(), amount: l.amount, kzt: lineKZT(l), week: periodForPay(W.P), deduction: false, point: null });
               l.done = true; l.paymentId = pid; saveDebts(); renderPlanTab(); renderDebts(); render(); } }),
         l.done ? null : el("button", { class: "del small", textContent: "✕", onclick: () => {
           const w = planWeekEdit(W.P); w.lines = w.lines.filter(y => y !== l); saveDebts(); renderPlanTab(); } }));
@@ -1222,19 +1360,19 @@ function planLineForm(box, P) {
   const f = el("div", { class: "form" });
   const draw = () => {
     f.innerHTML = "";
-    const p = person(st.personId), rub = p.currency === "RUB";
+    const p = person(st.personId), rub = !!p.currency && p.currency !== BASE(), rate = rateOf(p.currency);
     const open = d.items.filter(i => i.personId === p.id && i.amount - paid[i.id] > 0).sort(itemOrder);
     const g = el("div", { class: "grid" });
     g.append(field("Кому", select(people.map(x => [x.id, x.name]), st.personId, v => { st.personId = v; st.itemId = ""; draw(); })));
     g.append(open.length > 1 ? field("Какой долг", select([["", "По порядку сроков"], ...open.map(i => [i.id, i.title + " — " + money(i.amount - paid[i.id], p.currency)])], st.itemId, v => st.itemId = v)) : el("div"));
     const kztIn = numInput(st.kzt, "0", v => { st.kzt = v; st.kztManual = true; });
     g.append(field("Сумма, " + CUR[p.currency], numInput(st.amount, "0", v => {
-      st.amount = v; if (rub && !st.kztManual) { st.kzt = v ? Math.round(v * d.rates.RUB) : null; kztIn.value = st.kzt || ""; } })));
-    if (rub) g.append(field("В тенге (по курсу), ₸", kztIn));
+      st.amount = v; if (rub && !st.kztManual) { st.kzt = v ? Math.round(v * rate) : null; kztIn.value = st.kzt || ""; } })));
+    if (rub) g.append(field("В " + CUR[BASE()] + " (по курсу)", kztIn));
     f.append(g, el("div", { class: "actions", style: "margin-top:10px" },
       el("button", { textContent: "Добавить", onclick: () => {
         if (!st.amount) { alert("Введи сумму"); return; }
-        planWeekEdit(P).lines.push({ id: uid(), personId: p.id, itemId: st.itemId || null, amount: st.amount, kzt: rub ? (st.kzt || Math.round(st.amount * d.rates.RUB)) : st.amount, done: false });
+        planWeekEdit(P).lines.push({ id: uid(), personId: p.id, itemId: st.itemId || null, amount: st.amount, kzt: rub ? (st.kzt || Math.round(st.amount * rate)) : st.amount, done: false });
         openPlanWeeks.add(P); saveDebts(); renderPlanTab();
       } }),
       el("button", { class: "ghost", textContent: "Отмена", onclick: () => box.innerHTML = "" })));
@@ -1265,12 +1403,12 @@ document.getElementById("planAuto").onclick = () => {
     for (const it of queue) {
       if (free <= 0) break;
       if (rem[it.id] <= 0) continue;
-      const p = person(it.personId), rub = p.currency === "RUB";
-      const needKZT = rub ? Math.round(rem[it.id] * d.rates.RUB) : rem[it.id];
+      const p = person(it.personId), rub = !!p.currency && p.currency !== BASE(), rate = rateOf(p.currency);
+      const needKZT = rub ? Math.round(rem[it.id] * rate) : rem[it.id];
       const payKZT = Math.min(free, needKZT);
-      const amount = rub ? (payKZT === needKZT ? rem[it.id] : Math.floor(payKZT / d.rates.RUB)) : payKZT;
+      const amount = rub ? (payKZT === needKZT ? rem[it.id] : Math.floor(payKZT / rate)) : payKZT;
       if (amount <= 0) continue;
-      planWeekEdit(W.P).lines.push({ id: uid(), personId: p.id, itemId: it.id, amount, kzt: rub ? Math.round(amount * d.rates.RUB) : amount, done: false, auto: true });
+      planWeekEdit(W.P).lines.push({ id: uid(), personId: p.id, itemId: it.id, amount, kzt: rub ? Math.round(amount * rate) : amount, done: false, auto: true });
       rem[it.id] -= amount; free -= payKZT; carry += payKZT;
     }
   });
@@ -1328,19 +1466,24 @@ function setPeriod(title, sub, arrows) {
   document.getElementById("payday").textContent = sub;
   document.querySelector(".period").classList.toggle("static", !arrows);
 }
-function salaryWeeks() { const cur = mondayOf(today()), out = []; for (let i = -(KEEP_WEEKS - 1); i <= 1; i++) out.push(addDays(cur, i * 7)); return out; }
+function salaryWeeks() {
+  const cur = periodStart(today()), out = [cur];
+  for (let i = 1; i < KEEP_WEEKS; i++) out.unshift(prevPeriod(out[0]));
+  out.push(nextPeriod(cur));
+  return out;
+}
 function renderPeriod() {
   if (!auth) return;
   const box = document.getElementById("periodBox");
   box.hidden = !["salary", "expenses", "plan", "debts"].includes(section);
   const prev = document.getElementById("prev"), next = document.getElementById("next");
   if (section === "salary" || section === "expenses") {
-    setPeriod(dm(week) + " – " + dm(addDays(week, 6)), "выплата пн " + dm(addDays(week, 7)) + (week === mondayOf(today()) ? " · эта неделя" : ""), true);
+    setPeriod(dm(week) + " – " + dm(periodEnd(week)), "выплата " + fmtDate(payDate(week)).toLowerCase() + (week === periodStart(today()) ? " · сейчас" : ""), true);
     prev.disabled = week <= salaryWeeks()[0];
   } else if (section === "plan") {
     const pd = paydays(); if (!pd.includes(planSel)) planSel = pd[0];
     const W = D().planSalary ? computePlan().weeks.find(x => x.P === planSel) : null;
-    setPeriod("Пн " + dm(planSel), (planSel === pd[0] ? "ближайшая выплата" : "выплата") + (W ? " · остаток " + money(W.left) : ""), true);
+    setPeriod(fmtDate(planSel), (planSel === pd[0] ? "ближайшая выплата" : "выплата") + (W ? " · остаток " + money(W.left) : ""), true);
     prev.disabled = planSel === pd[0]; next.disabled = planSel === pd[pd.length - 1];
   } else if (section === "debts") {
     setPeriod(document.getElementById("debtTotal").textContent ? "Осталось " + document.getElementById("debtTotal").textContent : "", debtCloseText || "", false);
@@ -1350,11 +1493,11 @@ function renderPeriod() {
 let debtCloseText = "";
 document.getElementById("prev").onclick = () => {
   if (section === "plan") { const pd = paydays(), i = pd.indexOf(planSel); if (i > 0) { planSel = pd[i - 1]; renderPlanWeeks(); renderPeriod(); } return; }
-  week = addDays(week, -7); closeForms(); render();
+  week = prevPeriod(week); closeForms(); render();
 };
 document.getElementById("next").onclick = () => {
   if (section === "plan") { const pd = paydays(), i = pd.indexOf(planSel); if (i < pd.length - 1) { planSel = pd[i + 1]; renderPlanWeeks(); renderPeriod(); } return; }
-  week = addDays(week, 7); closeForms(); render();
+  week = nextPeriod(week); closeForms(); render();
 };
 document.getElementById("periodMain").onclick = () => {
   const drop = document.getElementById("periodDrop");
@@ -1362,10 +1505,10 @@ document.getElementById("periodMain").onclick = () => {
   drop.innerHTML = "";
   if (section === "plan") {
     const weeks = D().planSalary ? computePlan().weeks : paydays().map(P => ({ P }));
-    for (const W of weeks) drop.append(el("button", { class: W.P === planSel ? "on" : "", html: "Пн " + dm(W.P) + (W.left !== undefined ? " · <span class='" + (W.left < 0 ? "minus" : "muted") + "'>остаток " + money(W.left) + "</span>" : ""),
+    for (const W of weeks) drop.append(el("button", { class: W.P === planSel ? "on" : "", html: fmtDate(W.P) + (W.left !== undefined ? " · <span class='" + (W.left < 0 ? "minus" : "muted") + "'>остаток " + money(W.left) + "</span>" : ""),
       onclick: () => { planSel = W.P; closeDrop(); renderPlanWeeks(); renderPeriod(); } }));
   } else {
-    for (const k of salaryWeeks().reverse()) drop.append(el("button", { class: k === week ? "on" : "", textContent: weekLabel(k) + (k === mondayOf(today()) ? " · эта неделя" : ""),
+    for (const k of salaryWeeks().reverse()) drop.append(el("button", { class: k === week ? "on" : "", textContent: weekLabel(k) + (k === periodStart(today()) ? " · сейчас" : ""),
       onclick: () => { week = k; closeDrop(); closeForms(); render(); } }));
   }
   drop.hidden = false;
@@ -1379,7 +1522,21 @@ document.addEventListener("click", e => { if (!document.getElementById("periodBo
 // ================= УВЕДОМЛЕНИЯ =================
 // Считаются из данных при каждом открытии; «прочитано» хранится на устройстве.
 const NOTIFY_DEFAULT = { push: false, debts: true, recur: true, report: true, sales: true, plan: true };
-function NOTIFY() { const d = D(); if (!d.notify) d.notify = { ...NOTIFY_DEFAULT }; return d.notify; }
+function NOTIFY() {
+  const d = D(); if (!d.notify) d.notify = { ...NOTIFY_DEFAULT };
+  // расписание напоминаний о долгах и платежах: «за N дней, каждые K» или свои дни
+  if (!d.notify.remind) d.notify.remind = { mode: "interval", start: 3, every: 3, custom: "3, 1, 0", hour: 10 };
+  return d.notify;
+}
+// за сколько дней до срока напоминать (по убыванию, всегда с днём срока)
+function remindOffsets() {
+  const r = NOTIFY().remind, out = new Set([0]);
+  if (r.mode === "custom") String(r.custom || "").split(/[^0-9]+/).filter(Boolean).forEach(x => out.add(Math.min(60, Number(x))));
+  else { const every = Math.max(1, Number(r.every) || 1); for (let d = Math.min(60, Number(r.start) || 0); d > 0; d -= every) out.add(d); }
+  return [...out].sort((a, b) => b - a);
+}
+// последняя выплата на сегодня или раньше
+function lastPayday() { let k = periodStart(today()); while (payDate(k) > today()) k = prevPeriod(k); return payDate(k); }
 function readKey() { return "salary-notif-read:" + auth.login.toLowerCase(); }
 function readSet() { try { return new Set(JSON.parse(localStorage.getItem(readKey())) || []); } catch (e) { return new Set(); } }
 function saveRead(set) { try { localStorage.setItem(readKey(), JSON.stringify([...set].slice(-300))); } catch (e) {} }
@@ -1392,29 +1549,31 @@ function computeNotifs() {
     const left = it.amount - paid[it.id]; if (left <= 0) continue;
     const dd = daysTo(it.due), what = p.name + (it.title !== "Долг" ? " · " + it.title : "") + " — " + money(left, p.currency);
     if (dd < 0) out.push({ id: "due-" + it.id + "-late", level: "red", title: "Просрочен долг", text: what + ", срок был " + dm(it.due), sec: "debts", date: t });
-    else if (dd <= 3) out.push({ id: "due-" + it.id + "-" + it.due, level: "orange", title: dd === 0 ? "Срок долга сегодня" : dd === 1 ? "Срок долга завтра" : "Срок долга через " + dd + " дн.", text: what + " до " + dm(it.due), sec: "debts", date: t });
+    else if (dd <= Math.max(...remindOffsets())) out.push({ id: "due-" + it.id + "-" + it.due, level: "orange", title: dd === 0 ? "Срок долга сегодня" : dd === 1 ? "Срок долга завтра" : "Срок долга через " + dd + " дн.", text: what + " до " + dm(it.due), sec: "debts", date: t });
   }
   if (cfg.recur) for (const r of d.recurring || []) {
-    for (let i = 0; i <= 3; i++) {
+    for (let i = 0; i <= Math.max(...remindOffsets()); i++) {
       const dt = addDays(t, i), x = parse(dt);
       if (x.getDate() !== Math.min(r.day, daysInMonth(x.getFullYear(), x.getMonth()))) continue;
-      // уже отмечен в плане как оплаченный?
-      let P = mondayOf(dt); const pw = d.plan && d.plan.weeks[P];
-      if (pw && pw.recur && pw.recur[r.id] && pw.recur[r.id].done) break;
+      // уже отмечен в плане как оплаченный? (он в плане той выплаты, что раньше даты платежа)
+      const pw = d.plan && Object.entries(d.plan.weeks).filter(([P]) => P <= dt).sort().pop();
+      if (pw && pw[1].recur && pw[1].recur[r.id] && pw[1].recur[r.id].done) break;
       out.push({ id: "recur-" + r.id + "-" + dt, level: "orange", title: i === 0 ? r.title + " — сегодня" : i === 1 ? r.title + " — завтра" : r.title + " через " + i + " дн.", text: money(r.amount) + " до " + dm(dt), sec: "plan", date: t });
       break;
     }
   }
-  const wk = mondayOf(t), dow = parse(t).getDay();
-  if (cfg.report && dow === 0) out.push({ id: "report-" + wk, level: "orange", title: "Сегодня отправить отчёт", text: "Воскресенье — скопируй отчёт за " + weekLabel(wk), sec: "salary", week: wk, date: t });
+  const wk = periodStart(t);
+  // отчёт: за текущий период (в его последний день) или за прошлый (в день выплаты)
+  for (const k of [wk, prevPeriod(wk)]) if (cfg.report && reportDate(k) === t)
+    out.push({ id: "report-" + k, level: "orange", title: "Сегодня отправить отчёт", text: "Скопируй отчёт за " + weekLabel(k), sec: "salary", week: k, date: t });
   if (cfg.sales) for (const s of (data.weeks[wk] ? data.weeks[wk].shifts : [])) {
-    if ((s.sales === null || s.sales === undefined) && s.date < t)
-      out.push({ id: "sales-" + s.id, level: "orange", title: "Не внесены продажи", text: fmtDate(s.date) + " · " + s.point + " — посчитано по минималке, внеси до воскресенья", sec: "salary", week: wk, date: s.date });
+    if (shiftMissing(s) && s.date < t)
+      out.push({ id: "sales-" + s.id, level: "orange", title: "Не внесены данные смены", text: fmtDate(s.date) + " · " + s.point + " — внеси до " + fmtDate(reportDate(wk)).toLowerCase(), sec: "salary", week: wk, date: s.date });
   }
   if (cfg.plan && d.plan) {
-    const pw = d.plan.weeks[wk];
+    const P = lastPayday(), pw = d.plan.weeks[P];
     const open = pw ? (pw.lines || []).filter(l => !l.done).length : 0;
-    if (open) out.push({ id: "plan-" + wk + "-" + open, level: "blue", title: "План на неделю", text: dm(wk) + ": не отмечено выполненным — " + open, sec: "plan", date: t });
+    if (open) out.push({ id: "plan-" + P + "-" + open, level: "blue", title: "План с последней выплаты", text: dm(P) + ": не отмечено выполненным — " + open, sec: "plan", date: t });
   }
   const rank = { red: 0, orange: 1, blue: 2 };
   return out.sort((a, b) => rank[a.level] - rank[b.level]);
@@ -1452,25 +1611,26 @@ function at(date, hh, mm) { const x = parse(date); x.setHours(hh, mm || 0, 0, 0)
 function pushEvents() {
   const d = D(), cfg = NOTIFY(), out = [], now = new Date(), t = today(), paid = allocate();
   const add = (when, title, body) => { if (when > now) out.push({ when, title, body }); };
+  const offs = remindOffsets(), hour = Math.min(23, Math.max(0, Number(cfg.remind.hour) || 10));
+  const when = o => o === 0 ? "сегодня" : o === 1 ? "завтра" : "через " + o + " дн.";
   if (cfg.debts) for (const it of d.items) {
     const p = person(it.personId); if (!p || !it.due) continue;
     const left = it.amount - paid[it.id]; if (left <= 0) continue;
     const what = p.name + (it.title !== "Долг" ? " · " + it.title : "") + " — " + money(left, p.currency);
-    add(at(addDays(it.due, -3), 10), "Срок долга через 3 дня", what + " до " + dm(it.due));
-    add(at(it.due, 10), "Срок долга сегодня", what);
+    for (const o of offs) add(at(addDays(it.due, -o), hour), "Срок долга " + when(o), what + " до " + dm(it.due));
   }
-  for (let i = 0; i < 21; i++) {
+  for (let i = 0; i < 35; i++) {
     const dt = addDays(t, i), x = parse(dt);
     if (cfg.recur) for (const r of d.recurring || []) {
       if (x.getDate() !== Math.min(r.day, daysInMonth(x.getFullYear(), x.getMonth()))) continue;
-      add(at(addDays(dt, -3), 10), r.title + " через 3 дня", money(r.amount) + " до " + dm(dt));
-      add(at(dt, 10), r.title + " — сегодня", money(r.amount));
+      for (const o of offs) add(at(addDays(dt, -o), hour), r.title + " — " + when(o), money(r.amount) + " до " + dm(dt));
     }
-    if (x.getDay() === 0) {
-      if (cfg.sales) add(at(dt, 12), "Проверь продажи", "Внеси продажи за неделю до конца дня");
-      if (cfg.report) add(at(dt, 18), "Отправь отчёт", "Воскресенье — скопируй отчёт за " + weekLabel(mondayOf(dt)));
+    const k = periodStart(dt);
+    for (const kk of [k, prevPeriod(k)]) if (reportDate(kk) === dt) {
+      if (cfg.sales) add(at(dt, 12), "Проверь смены", "Внеси продажи и часы за " + weekLabel(kk));
+      if (cfg.report) add(at(dt, 18), "Отправь отчёт", "Скопируй отчёт за " + weekLabel(kk));
     }
-    if (x.getDay() === 1 && cfg.plan) add(at(dt, 11), "День выплаты", "Отметь в плане, что оплатил с этой ЗП");
+    if (cfg.plan && dt === payDate(periodForPay(dt))) add(at(dt, 11), "День выплаты", "Отметь в плане, что оплатил с этой ЗП");
   }
   return out.sort((a, b) => a.when - b.when).slice(0, 60); // у iOS ограничение — 64 запланированных
 }
@@ -1507,43 +1667,160 @@ function toggleRow(label, key) {
 function renderSettings() {
   const ns = document.getElementById("notifSettings"); ns.innerHTML = "";
   ns.append(toggleRow("Пуши на телефон", "push"), toggleRow("Сроки долгов", "debts"), toggleRow("Ежемесячные платежи", "recur"),
-    toggleRow("Отчёт в воскресенье", "report"), toggleRow("Невнесённые продажи", "sales"), toggleRow("План на неделю", "plan"));
+    toggleRow("Отчёт в день отчёта", "report"), toggleRow("Невнесённые данные смен", "sales"), toggleRow("План с последней выплаты", "plan"));
+  // расписание напоминаний о долгах и ежемесячных платежах
+  const r = NOTIFY().remind, rb = el("div", { class: "form", style: "margin-top:10px" });
+  const after = () => { saveDebts(); updateBadge(); schedulePushLater(); preview.textContent = offsText(); };
+  const offsText = () => { const o = remindOffsets(); return "Напомню: " + o.map(x => x === 0 ? "в день срока" : "за " + x + " дн.").join(", ") +
+    " · например, при сроке 10-го — " + o.map(x => 10 - x).filter(x => x > 0).join(", ") + " числа"; };
+  const preview = el("div", { class: "muted", style: "margin-top:6px" });
+  const drawR = () => {
+    rb.innerHTML = "";
+    rb.append(el("b", { textContent: "Когда напоминать о долгах и платежах" }));
+    const g = el("div", { class: "grid", style: "margin-top:8px" });
+    g.append(field("Как", select([["interval", "За N дней, каждые K дней"], ["custom", "Свои дни"]], r.mode, v => { r.mode = v; after(); drawR(); })));
+    g.append(field("Во сколько (час)", numInput(r.hour, "10", v => { r.hour = v; after(); })));
+    if (r.mode === "custom") g.append(el("div", { class: "full" }, el("label", { textContent: "За сколько дней до срока (через запятую, 0 — в день срока)" }),
+      el("input", { type: "text", value: r.custom, placeholder: "5, 1, 0", oninput: e => { r.custom = e.target.value; after(); } })));
+    else g.append(field("Начинать за, дней", numInput(r.start, "0", v => { r.start = v || 0; after(); })), field("Каждые, дней", numInput(r.every, "1", v => { r.every = v || 1; after(); })));
+    rb.append(g, preview); preview.textContent = offsText();
+  };
+  drawR(); ns.append(rb);
   document.getElementById("pushNote").textContent = NATIVE ? "" : "Пуши работают в приложении (APK / IPA).";
-  renderWorkSettings();
+  renderWorkSettings(); renderPointsSettings(); renderReportSettings(); renderRates();
 }
 
-// Работа: правила зарплаты и точки
+// Работа: валюта, период выплаты, название возмещения
 function renderWorkSettings() {
-  const R = SET(), box = document.getElementById("workSettings"); box.innerHTML = "";
-  const num = (label, key) => field(label, numInput(R[key], "0", v => { R[key] = v || 0; saveDebts(); render(); }));
-  box.append(el("div", { class: "grid" }, num("Процент с продаж, %", "percent"), num("Минималка за смену, ₸", "minPay"),
-    el("div", { class: "full" }, num("Если продаж меньше, ₸ — платится минималка", "minSales"))));
-  box.append(el("h3", { textContent: "Точки" }));
-  if (!R.points.length) box.append(el("div", { class: "muted", textContent: "Добавь точки, на которых работаешь" }));
+  const R = SET(), P = R.period, box = document.getElementById("workSettings"); box.innerHTML = "";
+  const g = el("div", { class: "grid" });
+  g.append(field("Основная валюта", currencySelect(R.currency, v => changeBase(v))));
+  g.append(field("Возмещение называется", el("input", { type: "text", value: R.extraLabel, placeholder: "Курьер",
+    oninput: e => { R.extraLabel = e.target.value.trim() || "Курьер"; saveDebts(); render(); } })));
+  g.append(el("div", { class: "full" }, el("h3", { textContent: "Период зарплаты" })));
+  const per = (k, v) => { const old = JSON.stringify(PER()); P[k] = v; periodChanged(old); };
+  g.append(field("Как часто платят", select([["week", "Раз в неделю"], ["2weeks", "Раз в 2 недели"], ["month", "Раз в месяц"], ["halfmonth", "2 раза в месяц (1–15, 16–конец)"]], P.type, v => per("type", v))));
+  if (P.type === "week" || P.type === "2weeks")
+    g.append(field("Период начинается в", select(DAYS_FULL.map((d, i) => [String(i), d]), String(P.startDow ?? 1), v => per("startDow", Number(v)))));
+  if (P.type === "2weeks") g.append(field("Начало любого из периодов", dateInput(P.anchor, v => { if (v) per("anchor", periodStartAnchor(v)); })));
+  if (P.type === "month") g.append(field("Месяц считается с числа", numInput(P.monthStart, "1", v => per("monthStart", Math.min(28, Math.max(1, v || 1))))));
+  g.append(field("Выплата через, дней после конца", numInput(P.payDelay, "0", v => per("payDelay", Math.max(0, Math.min(31, v || 0))))));
+  g.append(field("Отчёт отправляю", select([["end", "в последний день периода"], ["pay", "в день выплаты"]], P.reportWhen || "end", v => per("reportWhen", v))));
+  box.append(g);
+  const k = periodStart(today());
+  box.append(el("div", { class: "muted", style: "margin-top:6px", textContent: "Сейчас: " + weekLabel(k) + ", выплата " + fmtDate(payDate(k)).toLowerCase() + ", отчёт " + fmtDate(reportDate(k)).toLowerCase() }));
+}
+function periodStartAnchor(v) { return v; }
+// смена периода: смены и связанные записи раскладываются по новым периодам
+function periodChanged(old) {
+  if (old === JSON.stringify(PER())) return;
+  const all = [];
+  for (const [k, w] of Object.entries(data.weeks)) for (const sh of w.shifts || []) all.push(sh);
+  const fresh = {};
+  for (const sh of all) { const k = periodStart(sh.date); (fresh[k] || (fresh[k] = { shifts: [], updatedAt: Date.now() })).shifts.push(sh); }
+  data.weeks = fresh;
+  for (const it of D().items) if (it.week) it.week = periodStart(it.date || it.week);
+  for (const x of D().payments) if (x.week) x.week = periodStart(x.week);
+  week = periodStart(today());
+  store(); saveDebts(); renderWorkSettings(); render(); renderDebts();
+}
+// смена основной валюты: курсы пересчитываются от новой валюты
+function changeBase(nc) {
+  const R = SET(), oc = R.currency, rates = D().rates;
+  if (nc === oc) return;
+  if (!rates[nc] && !confirm("Нет курса " + CUR[nc] + " к " + CUR[oc] + ". Суммы в основной валюте останутся числами как есть, курсы задай в «Деньги». Продолжить?")) { renderWorkSettings(); return; }
+  const k = rates[nc] || 1, nr = {};
+  rates[oc] = 1;
+  for (const [c, v] of Object.entries(rates)) if (c !== nc) nr[c] = Math.round(v / k * 10000) / 10000;
+  D().rates = nr; R.currency = nc;
+  saveDebts(); renderSettings(); render(); renderDebts();
+}
+// курсы: для всех валют, что встречаются у точек и людей, плюс доллар
+function renderRates() {
+  const box = document.getElementById("ratesBox"); box.innerHTML = "";
+  const rates = D().rates, base = BASE();
+  const used = new Set(["USD", ...Object.keys(rates)]);
+  for (const p of points()) used.add(cfgOf(p).currency);
+  for (const p of D().people) if (p.currency) used.add(p.currency);
+  used.delete(base);
+  const g = el("div", { class: "grid" });
+  for (const c of used) g.append(field("1 " + CUR[c] + " = … " + CUR[base], (() => {
+    const i = el("input", { type: "number", step: "0.0001", inputMode: "decimal", value: rates[c] || "" });
+    i.oninput = () => { if (+i.value > 0) { rates[c] = +i.value; saveDebts(); render(); renderDebts(); } };
+    return i; })()));
+  box.append(g);
+  box.append(el("div", { class: "actions", style: "margin-top:8px" }, currencySelectAdd()));
+}
+function currencySelectAdd() {
+  const s = select([["", "+ Добавить валюту…"], ...Object.entries(CURRENCIES).filter(([c]) => c !== BASE() && !D().rates[c]).map(([c, v]) => [c, v[1] + " " + v[0]])], "", v => {
+    if (v) { D().rates[v] = 1; saveDebts(); renderRates(); } });
+  s.style.width = "auto"; return s;
+}
+
+// Точки: вид оплаты, ставки, валюта, начальник
+function renderPointsSettings() {
+  const R = SET(), box = document.getElementById("pointsSettings"); box.innerHTML = "";
+  if (!R.points.length) box.append(el("div", { class: "muted", textContent: "Добавь точки или места работы" }));
   R.points.forEach((pt, i) => {
-    const boss = bossOf(pt);
+    const c = cfgOf(pt), boss = bossOf(pt);
+    const set = (k, v) => { pointCfgEdit(pt)[k] = v; saveDebts(); render(); };
     const nameIn = el("input", { type: "text", value: pt });
     nameIn.onchange = () => renamePoint(pt, nameIn.value.trim());
-    const bossSel = select([["", "— нет —"], ...D().people.map(x => [x.id, x.name])], boss ? boss.id : "", v => setBoss(pt, v));
-    box.append(el("div", { class: "item" }, el("div", { class: "grid" }, field("Название", nameIn), field("Начальник (кто платит)", bossSel)),
-      el("div", { style: "text-align:right" }, delBtn("Удалить точку «" + pt + "»? Внесённые смены останутся.", () => { R.points.splice(i, 1); saveDebts(); renderWorkSettings(); render(); }))));
+    const g = el("div", { class: "grid" },
+      field("Название", nameIn),
+      field("Начальник (кто платит)", select([["", "— нет —"], ...D().people.map(x => [x.id, x.name])], boss ? boss.id : "", v => setBoss(pt, v))),
+      field("Вид оплаты", select(Object.entries(PAY_TYPES), c.type, v => { set("type", v); renderPointsSettings(); })),
+      field("Валюта", currencySelect(c.currency, v => { set("currency", v); renderRates(); })));
+    const cs = CUR[c.currency], num = (label, k) => field(label, numInput(c[k], "0", v => set(k, v || 0)));
+    if (c.type === "percent") g.append(num("Процент, %", "percent"), num("Минималка за смену, " + cs, "minPay"), el("div", { class: "full" }, num("Если продаж меньше, " + cs + " — минималка", "minSales")));
+    if (c.type === "fixed") g.append(num("За смену, " + cs, "fixed"));
+    if (c.type === "hourly") g.append(num("За час, " + cs, "hourly"));
+    if (c.type === "fixedPercent") g.append(num("Фикса за смену, " + cs, "fixed"), num("Процент от продаж, %", "percent"));
+    box.append(el("div", { class: "item" }, g,
+      el("div", { style: "text-align:right" }, delBtn("Удалить точку «" + pt + "»? Внесённые смены останутся.", () => { R.points.splice(i, 1); saveDebts(); renderPointsSettings(); render(); }))));
   });
   box.append(el("div", { class: "actions", style: "margin-top:8px" }, el("button", { class: "ghost small", textContent: "+ Точка", onclick: () => {
-    const name = prompt("Название точки"); if (!name || !name.trim()) return;
+    const name = prompt("Название точки / места работы"); if (!name || !name.trim()) return;
     if (R.points.includes(name.trim())) { alert("Такая точка уже есть"); return; }
-    R.points.push(name.trim()); saveDebts(); renderWorkSettings(); render(); } })));
-  box.append(el("div", { class: "muted", style: "margin-top:6px", textContent: "Начальник нужен для авансов и вычетов. Человека можно добавить в «Долги» → «+ Долг»." }));
+    R.points.push(name.trim()); pointCfgEdit(name.trim()); saveDebts(); renderPointsSettings(); render(); } })));
+  box.append(el("div", { class: "muted", style: "margin-top:6px", textContent: "Начальник нужен для авансов, вычетов и объединения точек в отчёте. Человека можно добавить в «Долги» → «+ Долг»." }));
+}
+
+// Отчёт: простой (галочки) или по своему шаблону
+function renderReportSettings() {
+  const R = SET().report, box = document.getElementById("reportSettings"); box.innerHTML = "";
+  const chg = () => { saveDebts(); prev.textContent = auth && week ? buildReport() : ""; };
+  box.append(field("Вид отчёта", select([["simple", "Простой — выбрать, что показывать"], ["template", "По своему шаблону"]], R.mode, v => { R.mode = v; saveDebts(); renderReportSettings(); })));
+  const chk = (label, k) => el("label", { class: "check" }, el("input", { type: "checkbox", checked: R[k] !== false, onchange: e => { R[k] = e.target.checked; chg(); } }), label);
+  box.append(chk("Точки одного начальника — одним блоком", "group"));
+  if (R.mode !== "template") {
+    box.append(chk("Список смен", "shifts"), chk("Продажи / часы в сменах", "sales"), chk(SET().extraLabel + ", аванс и итог с их учётом", "extras"),
+      chk("Взятые авансы", "advances"), chk("Общий итог внизу", "total"));
+  } else {
+    const T = R.tpl || (R.tpl = { ...REPORT_TPL_DEFAULT });
+    const ta = (label, k, rows) => field(label, (() => { const t = el("textarea", { value: T[k] ?? REPORT_TPL_DEFAULT[k], rows });
+      t.oninput = () => { T[k] = t.value; chg(); }; return t; })(), "full");
+    box.append(ta("Шапка", "head", 2), ta("Блок точки (повторяется)", "group", 7), ta("Строка смены", "shift", 2), ta("Подвал", "foot", 3));
+    box.append(el("div", { class: "muted", style: "white-space:pre-line", textContent:
+      "Метки: {период} {начало} {конец} {выплата}\nв блоке: {точка} {смены} {кол_смен} {зп} {доп_название} {доп} {аванс} {учёт} {итог} {взял_аванс}\nв смене: {день} {дата} {точка} {продажи} {часы} {детали} {оплата}\nв подвале: {всего} {учёт_всего} {к_выплате}\nЕсли метка пустая (например, курьера не было) — вся строка с ней не попадает в отчёт." }));
+    box.append(el("div", { class: "actions", style: "margin-top:6px" }, el("button", { class: "ghost small", textContent: "Вернуть стандартный", onclick: () => { R.tpl = { ...REPORT_TPL_DEFAULT }; saveDebts(); renderReportSettings(); } })));
+  }
+  box.append(el("h3", { textContent: "Как будет выглядеть (текущий период)" }));
+  const prev = el("pre", { style: "white-space:pre-wrap; background:var(--bg); padding:10px; border-radius:10px; font:inherit; font-size:14px; margin:0" });
+  prev.textContent = auth && week ? buildReport() : "";
+  box.append(prev);
 }
 function renamePoint(from, to) {
   const R = SET();
-  if (!to || to === from) { renderWorkSettings(); return; }
-  if (R.points.includes(to)) { alert("Такая точка уже есть"); renderWorkSettings(); return; }
+  if (!to || to === from) { renderPointsSettings(); return; }
+  if (R.points.includes(to)) { alert("Такая точка уже есть"); renderPointsSettings(); return; }
   R.points[R.points.indexOf(from)] = to;
+  if (R.pointCfg[from]) { R.pointCfg[to] = R.pointCfg[from]; delete R.pointCfg[from]; }
   for (const w of Object.values(data.weeks)) for (const sh of w.shifts || []) if (sh.point === from) { sh.point = to; w.updatedAt = Date.now(); }
   for (const p of D().people) if (p.points) p.points = p.points.map(x => x === from ? to : x);
   for (const it of D().items) if (it.point === from) it.point = to;
   for (const x of D().payments) if (x.point === from) x.point = to;
-  store(); saveDebts(); renderWorkSettings(); render();
+  store(); saveDebts(); renderPointsSettings(); render();
 }
 function setBoss(pt, personId) {
   for (const p of D().people) if (p.points) p.points = p.points.filter(x => x !== pt);
@@ -1630,7 +1907,7 @@ async function doSync() {
       if (r.status !== 409) throw new Error("http");
       server = r.json; // конфликт — сливаем ещё раз
     }
-    if (changed) { render(); renderDebts(); updateBadge(); schedulePushLater(); if (section === "settings") renderSettings(); } // перерисовываем, только если пришли изменения с другого устройства
+    if (changed) { if (periodStart(week) !== week) week = periodStart(today()); render(); renderDebts(); updateBadge(); schedulePushLater(); if (section === "settings") renderSettings(); } // перерисовываем, только если пришли изменения с другого устройства
     setStatus("✓ " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }));
   } catch (e) {
     if (e.message === "auth") { syncing = false; alert("Сессия закончилась, войди заново"); logout(true); return; }
@@ -1866,6 +2143,7 @@ document.addEventListener("visibilitychange", () => {
 function openApp(unlocked) {
   if (!unlocked && !auth.temp && lockCfg().hash) { showLock("unlock"); return; }
   showView("appView");
+  if (!week || periodStart(week) !== week) week = periodStart(today());
   { const before = JSON.stringify(data.debts); migrateAdvances(); if (JSON.stringify(data.debts) !== before && data.debts.updatedAt) data.debts.updatedAt = Date.now(); }
   prune(); store();
   document.body.classList.add("app");
