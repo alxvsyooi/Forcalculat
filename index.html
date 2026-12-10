@@ -684,32 +684,35 @@ function extrasText(courier, adv) {
   return [adv ? "аванса" : "", courier ? "курьера" : ""].filter(Boolean).join(" и ");
 }
 function buildReport() {
-  const S = weekSummary(week), paid = allocate();
+  const S = weekSummary(week);
   const lines = ["Отчёт за " + dm(week) + " – " + dm(addDays(week,6))];
-  const bossDone = new Set();
+  // точки одного владельца (начальника) идут одним блоком; долги в отчёт не пишем
+  const groups = [];
   for (const p of pointsWith([...Object.keys(S.by), ...D().items.filter(i => i.advance && i.week === week).map(i => i.point)])) {
-    const r = S.by[p];
-    const advs = D().items.filter(i => i.advance && i.week === week && i.point === p);
-    if (!r && !advs.length) continue;
-    lines.push("", p + ":");
-    const R = r || { pay: 0, courier: 0, ded: 0, shifts: [] };
+    const boss = bossOf(p), key = boss ? "boss:" + boss.id : "pt:" + p;
+    let g = groups.find(x => x.key === key);
+    if (!g) groups.push(g = { key, points: [] });
+    g.points.push(p);
+  }
+  for (const g of groups) {
+    const pts = g.points.filter(p => S.by[p] || D().items.some(i => i.advance && i.week === week && i.point === p));
+    if (!pts.length) continue;
+    const name = pts.join(" + "), many = pts.length > 1;
+    const R = { pay: 0, courier: 0, ded: 0, shifts: [] };
+    for (const p of pts) if (S.by[p]) { R.pay += S.by[p].pay; R.courier += S.by[p].courier; R.ded += S.by[p].ded; R.shifts.push(...S.by[p].shifts); }
+    lines.push("", name + ":");
     for (const s of R.shifts.sort((a,b) => a.date.localeCompare(b.date))) {
       const noSales = s.sales === null || s.sales === undefined;
-      lines.push(fmtDate(s.date) + " — " + (noSales ? "не внесено" : n(s.sales)) + " → " + n(shiftPay(s)));
+      lines.push(fmtDate(s.date) + (many ? " · " + s.point : "") + " — " + (noSales ? "не внесено" : n(s.sales)) + " → " + n(shiftPay(s)));
     }
-    lines.push("Итого " + p + ": " + n(R.pay) + " ₸");
+    lines.push("Итого " + name + ": " + n(R.pay) + " ₸");
     if (R.courier || R.ded) {
       if (R.courier) lines.push("Курьер: +" + n(R.courier));
       if (R.ded) lines.push("Аванс: −" + n(R.ded));
-      lines.push("Итого " + p + " с учётом " + extrasText(R.courier, R.ded) + ": " + n(R.pay + R.courier - R.ded) + " ₸");
+      lines.push("Итого " + name + " с учётом " + extrasText(R.courier, R.ded) + ": " + n(R.pay + R.courier - R.ded) + " ₸");
     }
-    for (const a of advs) lines.push("Взял аванс " + dm(a.date) + ": " + n(a.amount) + " ₸");
-    const boss = bossOf(p);
-    if (boss && !bossDone.has(boss.id)) {
-      bossDone.add(boss.id);
-      const b = personBalance(boss, paid);
-      if (b.total) lines.push("Долг (" + boss.name + "): осталось " + n(b.left) + " ₸");
-    }
+    for (const a of D().items.filter(i => i.advance && i.week === week && pts.includes(i.point)))
+      lines.push("Взял аванс " + dm(a.date) + (many ? " · " + a.point : "") + ": " + n(a.amount) + " ₸");
   }
   lines.push("", "Всего: " + n(S.pay) + " ₸");
   if (S.courier || S.ded) lines.push("Всего к выплате с учётом " + extrasText(S.courier, S.ded) + ": " + n(S.payout) + " ₸");
