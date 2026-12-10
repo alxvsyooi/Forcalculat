@@ -104,6 +104,14 @@
   .notif .dot.red { background:var(--red); } .notif .dot.orange { background:var(--orange); } .notif.read .dot { background:var(--border); }
   .notif.read { opacity:.65; }
   .shift summary { font-weight:400; }
+  .setrow { display:flex; align-items:center; gap:14px; width:100%; text-align:left; background:transparent; color:var(--text); border-radius:0;
+            padding:12px 2px; border-top:1px solid var(--border); }
+  .setrow:first-child { border-top:none; }
+  .setrow .ic { width:40px; height:40px; border-radius:12px; background:var(--bg); display:flex; align-items:center; justify-content:center; font-size:20px; flex-shrink:0; }
+  .setrow .tx { flex:1; min-width:0; } .setrow .tx b { display:block; font-size:16px; }
+  .setrow .tx span { color:var(--muted); font-size:13px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .setrow .ch { color:var(--muted); font-size:20px; }
+  .setrow.need .tx span { color:var(--orange); }
   textarea { font:inherit; font-size:15px; width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); resize:vertical; }
   /* новая раскладка */
   .top { border-bottom:none; background:var(--bg); padding:calc(10px + env(safe-area-inset-top)) 16px 6px; }
@@ -297,19 +305,22 @@
 
 <!-- ================= НАСТРОЙКИ ================= -->
 <section id="sec-settings" class="sec" hidden>
-<div class="card">
+<!-- список разделов настроек; каждый раздел открывается отдельной страницей -->
+<div class="card" id="setMenu"></div>
+<button class="ghost small" id="setBack" hidden style="margin-bottom:10px">‹ Назад к настройкам</button>
+<div class="card" data-sub="work">
   <h2>Работа</h2>
   <div id="workSettings"></div>
 </div>
-<div class="card">
+<div class="card" data-sub="points">
   <h2>Точки и оплата</h2>
   <div id="pointsSettings"></div>
 </div>
-<div class="card">
+<div class="card" data-sub="report">
   <h2>Отчёт</h2>
   <div id="reportSettings"></div>
 </div>
-<div class="card">
+<div class="card" data-sub="view">
   <h2>Вид</h2>
   <div class="grid">
     <div><label>Тема</label><select id="viewTheme"><option value="auto">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></div>
@@ -319,12 +330,12 @@
   </div>
   <div class="muted" style="margin-top:6px">Настройки вида — для этого устройства.</div>
 </div>
-<div class="card">
+<div class="card" data-sub="notify">
   <h2>Уведомления</h2>
   <div id="notifSettings"></div>
   <div class="muted" id="pushNote" style="margin-top:6px"></div>
 </div>
-  <div class="card">
+  <div class="card" data-sub="money">
     <h2>Деньги</h2>
     <div class="grid">
       <div class="full"><label>Еда и дорога за период (откладывается с каждой ЗП)</label><input type="number" inputmode="numeric" id="foodSet"></div>
@@ -869,7 +880,7 @@ function defaultDate() {
   const t = today();
   return (t >= week && t <= periodEnd(week)) ? t : week;
 }
-function needPoints() { if (points().length) return false; alert("Сначала добавь точку: меню → Настройки → Работа"); showSection("settings"); return true; }
+function needPoints() { if (points().length) return false; alert("Сначала добавь, где работаешь: Настройки → Точки и оплата"); showSection("settings"); showSub("points"); return true; }
 document.getElementById("addShift").onclick = () => {
   if (needPoints()) return;
   const w = W();
@@ -1428,7 +1439,7 @@ function showSection(name) {
   document.querySelectorAll(".mi, .nb").forEach(b => b.classList.toggle("on", b.dataset.sec === name));
   closeSheet(); closeDrop(); renderPeriod();
   if (name === "notifications") renderNotifs();
-  if (name === "settings") renderSettings();
+  if (name === "settings") { renderSettings(); showSub(""); }
   closeMenu(); window.scrollTo(0, 0);
 }
 function openMenu() { document.getElementById("drawer").classList.add("open"); document.getElementById("shade").hidden = false; }
@@ -1664,6 +1675,36 @@ function toggleRow(label, key) {
   return el("label", { class: "check", style: "justify-content:space-between" }, el("span", { textContent: label }),
     el("input", { type: "checkbox", checked: !!cfg[key], onchange: e => { NOTIFY()[key] = e.target.checked; saveDebts(); updateBadge(); if (key === "push" && typeof pushChanged === "function") pushChanged(); } }));
 }
+// ---------- разделы настроек ----------
+let setSub = "";
+const SET_SUBS = [
+  ["points", "🏪", "Точки и оплата", () => points().length ? points().length + " шт. · " + [...new Set(points().map(p => PAY_TYPES[cfgOf(p).type].split(" ")[0] === "%" ? "%" : PAY_TYPES[cfgOf(p).type].toLowerCase()))].join(", ") : "Начни отсюда: добавь, где работаешь"],
+  ["work", "💼", "Работа", () => "Платят: " + periodName() + " · выплата " + fmtDate(payDate(periodStart(today()))).toLowerCase() + " · " + CUR[BASE()]],
+  ["report", "📝", "Отчёт", () => SET().report.mode === "template" ? "Свой шаблон" : "Простой"],
+  ["notify", "🔔", "Уведомления", () => (NOTIFY().push ? "Пуши вкл" : "Пуши выкл") + " · " + remindOffsets().map(x => x === 0 ? "в день" : x).join(", ")],
+  ["money", "💱", "Деньги", () => "Еда " + money(D().food || 0) + " · курсов: " + Object.keys(D().rates).filter(c => c !== BASE()).length],
+  ["view", "🎨", "Вид", () => ({ auto: "Как в системе", light: "Светлая", dark: "Тёмная" }[viewCfg().theme || "auto"]) + " · " + Math.round((viewCfg().scale || 1) * 100) + "%"],
+];
+function showSub(name) {
+  setSub = name;
+  document.getElementById("setMenu").hidden = !!name;
+  document.getElementById("setBack").hidden = !name;
+  document.querySelectorAll("#sec-settings [data-sub]").forEach(c => c.hidden = c.dataset.sub !== name);
+  const sub = SET_SUBS.find(x => x[0] === name);
+  document.getElementById("secTitle").textContent = sub ? sub[2] : "Настройки";
+  if (!name) renderSetMenu();
+  window.scrollTo(0, 0);
+}
+function renderSetMenu() {
+  const box = document.getElementById("setMenu"); box.innerHTML = "";
+  for (const [k, ic, title, sum] of SET_SUBS) {
+    let text = ""; try { text = sum(); } catch (e) {}
+    box.append(el("button", { class: "setrow" + (k === "points" && !points().length ? " need" : ""), onclick: () => showSub(k) },
+      el("span", { class: "ic", textContent: ic }), el("span", { class: "tx" }, el("b", { textContent: title }), el("span", { textContent: text })), el("span", { class: "ch", textContent: "›" })));
+  }
+}
+document.getElementById("setBack").onclick = () => showSub("");
+
 function renderSettings() {
   const ns = document.getElementById("notifSettings"); ns.innerHTML = "";
   ns.append(toggleRow("Пуши на телефон", "push"), toggleRow("Сроки долгов", "debts"), toggleRow("Ежемесячные платежи", "recur"),
