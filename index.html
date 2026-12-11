@@ -320,6 +320,10 @@
   <h2>Отчёт</h2>
   <div id="reportSettings"></div>
 </div>
+<div class="card" data-sub="siri">
+  <h2>Siri и Быстрые команды</h2>
+  <div id="siriBox"></div>
+</div>
 <div class="card" data-sub="view">
   <h2>Вид</h2>
   <div class="grid">
@@ -549,6 +553,15 @@ function prune() {
 }
 function store() {
   if (!auth) return;
+  // для Siri: готовый отчёт за текущий период и часовой пояс телефона
+  if (data.debts && data.debts.settings && typeof buildReport === "function") {
+    try {
+      const keep = week; week = periodStart(today());
+      const rep = buildReport(); week = keep;
+      const tz = new Date().getTimezoneOffset();
+      if (!data.cache || data.cache.report !== rep || data.cache.tz !== tz) data.cache = { report: rep, at: Date.now(), tz };
+    } catch (e) {}
+  }
   try { stash().setItem(dataKey(), JSON.stringify(data)); } catch (e) { alert("Не удалось сохранить данные"); }
 }
 function save() { W().updatedAt = Date.now(); prune(); store(); scheduleSync(); if (typeof updateBadge === "function") updateBadge(); }       // изменилась неделя
@@ -1617,7 +1630,29 @@ document.getElementById("readAll").onclick = () => { const r = readSet(); comput
 let lnPlugin;
 function LNx() { if (lnPlugin === undefined) lnPlugin = NATIVE ? (Capacitor.registerPlugin ? Capacitor.registerPlugin("LocalNotifications") : Capacitor.Plugins.LocalNotifications) : null; return lnPlugin; }
 let pushTimer = null;
-function schedulePushLater() { if (!LNx()) return; clearTimeout(pushTimer); pushTimer = setTimeout(schedulePush, 1500); }
+function schedulePushLater() { if (!auth) return; clearTimeout(pushTimer); pushTimer = setTimeout(schedulePush, 1500); }
+const webPushOK = () => !NATIVE && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+// сайт: передаём серверу, когда и что прислать; сервер сам отправит пуш, даже если сайт закрыт
+async function scheduleWebPush() {
+  if (!webPushOK() || auth.temp || Notification.permission !== "granted") return;
+  const events = NOTIFY().push ? pushEvents().map(e => ({ at: e.when.getTime(), title: e.title, body: e.body })) : [];
+  try { await request("POST", "api/push/schedule", { events }); } catch (e) {}
+}
+async function enableWebPush() {
+  if (!webPushOK()) { alert(isIOS ? "На айфоне пуши работают, если открыть сайт с экрана «Домой»: Safari → «Поделиться» → «На экран Домой» (iOS 16.4+)." : "Этот браузер не умеет пуши."); return false; }
+  if (isIOS && !standalone()) { alert("На айфоне сначала добавь сайт на экран «Домой»: Safari → «Поделиться» → «На экран Домой», потом открой его оттуда и включи пуши."); return false; }
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") { alert("Разреши уведомления для сайта в настройках телефона"); return false; }
+  const k = await request("GET", "api/push/key", null, false);
+  if (!k.json.key) { alert("Пуши на сервере пока не настроены"); return false; }
+  const reg = await navigator.serviceWorker.ready;
+  const raw = atob(k.json.key.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((k.json.key.length + 3) % 4));
+  const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+  await request("POST", "api/push/subscribe", { sub: sub.toJSON() });
+  return true;
+}
 function at(date, hh, mm) { const x = parse(date); x.setHours(hh, mm || 0, 0, 0); return x; }
 function pushEvents() {
   const d = D(), cfg = NOTIFY(), out = [], now = new Date(), t = today(), paid = allocate();
@@ -1646,7 +1681,8 @@ function pushEvents() {
   return out.sort((a, b) => a.when - b.when).slice(0, 60); // у iOS ограничение — 64 запланированных
 }
 async function schedulePush() {
-  if (!LNx() || !auth) return;
+  if (!auth) return;
+  if (!LNx()) return scheduleWebPush();
   try {
     const pend = await LNx().getPending();
     if (pend.notifications && pend.notifications.length) await LNx().cancel({ notifications: pend.notifications.map(x => ({ id: x.id })) });
@@ -1658,7 +1694,10 @@ async function schedulePush() {
   } catch (e) { console.log("push", e); }
 }
 async function pushChanged() {
-  if (!LNx()) { if (NOTIFY().push) alert("Пуши работают только в приложении (APK / IPA). Здесь уведомления видны в разделе «Уведомления»."); return; }
+  if (!LNx()) {
+    if (NOTIFY().push && !(await enableWebPush().catch(e => { alert("Не получилось включить пуши: " + (e.message || e)); return false; }))) { NOTIFY().push = false; saveDebts(); renderSettings(); return; }
+    return scheduleWebPush();
+  }
   if (NOTIFY().push) {
     try {
       let perm = await LNx().checkPermissions();
@@ -1683,10 +1722,49 @@ const SET_SUBS = [
   ["report", "📝", "Отчёт", () => SET().report.mode === "template" ? "Свой шаблон" : "Простой"],
   ["notify", "🔔", "Уведомления", () => (NOTIFY().push ? "Пуши вкл" : "Пуши выкл") + " · " + remindOffsets().map(x => x === 0 ? "в день" : x).join(", ")],
   ["money", "💱", "Деньги", () => "Еда " + money(D().food || 0) + " · курсов: " + Object.keys(D().rates).filter(c => c !== BASE()).length],
+  ["siri", "🎙", "Siri и Быстрые команды", () => siriKey ? "Ключ есть · 3 команды" : "Сколько заплатят, добавь смену, отчёт"],
   ["view", "🎨", "Вид", () => ({ auto: "Как в системе", light: "Светлая", dark: "Тёмная" }[viewCfg().theme || "auto"]) + " · " + Math.round((viewCfg().scale || 1) * 100) + "%"],
 ];
+let siriKey = null;
+async function loadSiriKey() { try { const r = await request("GET", "api/apikey"); siriKey = r.json.key || null; } catch (e) {} }
+function siriUrl(cmd, extra) { return (API_BASE || location.origin + "/") + "api/v1/" + cmd + "?key=" + siriKey + (extra || ""); }
+function copyText(t, btn) {
+  const done = () => { if (btn) { const o = btn.textContent; btn.textContent = "Скопировано ✓"; setTimeout(() => btn.textContent = o, 1400); } };
+  navigator.clipboard.writeText(t).then(done).catch(() => { const x = el("textarea", { value: t }); document.body.append(x); x.select(); document.execCommand("copy"); x.remove(); done(); });
+}
+async function renderSiri() {
+  const box = document.getElementById("siriBox"); box.innerHTML = "<div class='muted'>Загрузка…</div>";
+  await loadSiriKey();
+  box.innerHTML = "";
+  box.append(el("div", { class: "muted", textContent: "Команды работают через интернет, приложение открывать не нужно. Нужен личный ключ — никому его не показывай: по нему можно смотреть итог и добавлять смены." }));
+  if (!siriKey) {
+    box.append(el("div", { class: "actions", style: "margin-top:10px" }, el("button", { textContent: "Получить ключ", onclick: async () => { await request("POST", "api/apikey"); renderSiri(); } })));
+    return;
+  }
+  const cmd = (title, phrase, url, steps) => {
+    const b = el("button", { class: "ghost small", textContent: "Скопировать ссылку", onclick: () => copyText(url, b) });
+    box.append(el("div", { class: "item" }, el("b", { textContent: title }), el("div", { class: "muted", textContent: "Фраза для Siri: «" + phrase + "»" }),
+      el("ol", { style: "margin:6px 0 6px 18px; padding:0; font-size:14px" }, ...steps.map(t => el("li", { textContent: t }))), b));
+  };
+  const first = points()[0] || "ТОЧКА";
+  box.append(el("h3", { textContent: "Как сделать команду" }));
+  box.append(el("div", { class: "muted", textContent: "Приложение «Быстрые команды» → «+» → «Добавить действие». Ссылку ниже скопируй и вставь в действие «Получить содержимое URL». Название команды — это фраза, которую говоришь Siri." }));
+  cmd("1. Сколько мне заплатят", "Сколько мне заплатят", siriUrl("summary"),
+    ["«Получить содержимое URL» → вставь ссылку", "«Произнести текст» (озвучить результат)", "Назови команду «Сколько мне заплатят»"]);
+  cmd("2. Добавь смену", "Добавь смену", siriUrl("shift", "&point=" + encodeURIComponent(first) + "&sales="),
+    ["«Запросить ввод» → тип «Число», вопрос «Сколько продаж?»", "«Получить содержимое URL» → вставь ссылку, в самый конец (после sales=) поставь переменную «Введённые данные»",
+     "«Произнести текст»", "Назови команду «Добавь смену»",
+     "Другая точка — поменяй в ссылке point=" + first + " на нужную. Почасовая — замени sales= на hours=. Своя дата — добавь &date=2026-12-31"]);
+  cmd("3. Скопируй отчёт", "Скопируй отчёт", siriUrl("report"),
+    ["«Получить содержимое URL» → вставь ссылку", "«Скопировать в буфер обмена»", "«Показать уведомление» с текстом «Отчёт скопирован»", "Назови команду «Скопируй отчёт»"]);
+  box.append(el("div", { class: "muted", style: "margin-top:8px", textContent: "Точки: " + (points().join(", ") || "нет") + ". Список точек для команды: " + siriUrl("points") }));
+  box.append(el("div", { class: "actions", style: "margin-top:10px" },
+    el("button", { class: "ghost small", textContent: "Проверить: сколько заплатят", onclick: async () => { try { const r = await fetch(siriUrl("summary")); alert(await r.text()); } catch (e) { alert("Нет связи"); } } }),
+    el("button", { class: "del small", textContent: "Сбросить ключ", onclick: async () => { if (confirm("Старые команды перестанут работать, ключ будет новый. Сбросить?")) { await request("POST", "api/apikey"); renderSiri(); } } })));
+}
 function showSub(name) {
   setSub = name;
+  if (name === "siri") renderSiri();
   document.getElementById("setMenu").hidden = !!name;
   document.getElementById("setBack").hidden = !name;
   document.querySelectorAll("#sec-settings [data-sub]").forEach(c => c.hidden = c.dataset.sub !== name);
@@ -1706,6 +1784,7 @@ function renderSetMenu() {
 document.getElementById("setBack").onclick = () => showSub("");
 
 function renderSettings() {
+  loadSiriKey().then(() => { if (!setSub && section === "settings") renderSetMenu(); });
   const ns = document.getElementById("notifSettings"); ns.innerHTML = "";
   ns.append(toggleRow("Пуши на телефон", "push"), toggleRow("Сроки долгов", "debts"), toggleRow("Ежемесячные платежи", "recur"),
     toggleRow("Отчёт в день отчёта", "report"), toggleRow("Невнесённые данные смен", "sales"), toggleRow("План с последней выплаты", "plan"));
@@ -1727,7 +1806,7 @@ function renderSettings() {
     rb.append(g, preview); preview.textContent = offsText();
   };
   drawR(); ns.append(rb);
-  document.getElementById("pushNote").textContent = NATIVE ? "" : "Пуши работают в приложении (APK / IPA).";
+  document.getElementById("pushNote").textContent = NATIVE ? "" : isIOS ? "На айфоне пуши приходят, если сайт открыт с экрана «Домой» (iOS 16.4+)." : "";
   renderWorkSettings(); renderPointsSettings(); renderReportSettings(); renderRates();
 }
 
@@ -1889,6 +1968,16 @@ document.getElementById("importFile").onchange = e => {
   e.target.value = "";
 };
 
+// ---------- лёгкая вибрация при нажатиях (приложение и Android; Safari на айфоне вибрацию не даёт) ----------
+let hapPlugin;
+function haptic() {
+  try {
+    if (NATIVE) { if (hapPlugin === undefined) hapPlugin = Capacitor.registerPlugin ? Capacitor.registerPlugin("Haptics") : null; if (hapPlugin) hapPlugin.impact({ style: "LIGHT" }).catch(() => {}); }
+    else if (navigator.vibrate) navigator.vibrate(8);
+  } catch (e) {}
+}
+document.addEventListener("click", e => { if (e.target.closest("button, .nb, .act, summary, label.check")) haptic(); }, true);
+
 // ---------- приложение (APK/IPA) ----------
 // В приложении страница открыта с адреса устройства, поэтому сервер указываем полностью
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
@@ -1914,10 +2003,12 @@ function merge(local, remote) {
   const a = local.debts, b = remote.debts;
   // при равенстве берём серверную версию
   out.debts = !b ? a : (a.updatedAt || 0) > (b.updatedAt || 0) ? a : b;
+  out.cache = local.cache || remote.cache;
   if (out.debts !== a && JSON.stringify(out.debts) !== JSON.stringify(a)) fromServer = true;
   return { merged: out, fromServer };
 }
 async function request(method, url, body, withAuth) {
+  if (method === "DELETE" && !body) body = undefined;
   const headers = { "Content-Type": "application/json" };
   if (withAuth !== false && auth) headers.Authorization = "Bearer " + auth.token;
   const r = await fetch(API_BASE + url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });

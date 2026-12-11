@@ -108,6 +108,135 @@ function readBody(req, cb) {
 }
 const LOGIN_RE = /^[A-Za-z0-9_.\-А-Яа-яЁё]{3,32}$/;
 
+// ================= расчёт для Siri (повторяет логику приложения) =================
+const DAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+const CURS = { KZT: "₸", RUB: "₽", USD: "$", EUR: "€", UZS: "сум", KGS: "сом", BYN: "Br", UAH: "₴", CNY: "¥", TRY: "₺", GEL: "₾", AMD: "֏" };
+const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const parseD = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return iso(d); };
+const dmy = s => { const d = parseD(s); return DAYS[d.getDay()] + " " + String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0"); };
+const num = x => Math.round(x).toLocaleString("ru-RU").replace(/\u00a0/g, " ");
+// «сегодня» по часовому поясу пользователя (приложение передаёт его в данных), иначе по UTC+5
+function todayFor(data) {
+  const off = data.cache && Number.isFinite(data.cache.tz) ? data.cache.tz : -300;
+  return iso(new Date(Date.now() - off * 60000 + new Date().getTimezoneOffset() * 60000));
+}
+function calcFor(data) {
+  const d = data.debts || {}, R = d.settings || { percent: 20, minSales: 35000, minPay: 7000, points: [] };
+  const P = R.period || { type: "week", startDow: 1, payDelay: 1 }, base = R.currency || "KZT", rates = d.rates || {};
+  const cfgOf = pt => ({ type: "percent", percent: R.percent, minSales: R.minSales, minPay: R.minPay, fixed: 0, hourly: 0, currency: base, ...((R.pointCfg || {})[pt] || {}) });
+  const periodStart = date => {
+    const x = parseD(date);
+    if (P.type === "month") { const m = Math.max(1, Math.min(28, P.monthStart || 1)); if (x.getDate() < m) x.setMonth(x.getMonth() - 1); x.setDate(m); return iso(x); }
+    if (P.type === "halfmonth") { x.setDate(x.getDate() <= 15 ? 1 : 16); return iso(x); }
+    let st = addDays(date, -((x.getDay() - (P.startDow ?? 1) + 7) % 7));
+    if (P.type === "2weeks") { const diff = Math.round((parseD(st) - parseD(P.anchor || "2026-01-05")) / 864e5 / 7); if (((diff % 2) + 2) % 2 === 1) st = addDays(st, -7); }
+    return st;
+  };
+  const nextPeriod = k => {
+    if (P.type === "month") { const x = parseD(k); x.setMonth(x.getMonth() + 1); return iso(x); }
+    if (P.type === "halfmonth") { const x = parseD(k); if (x.getDate() === 1) x.setDate(16); else { x.setMonth(x.getMonth() + 1); x.setDate(1); } return iso(x); }
+    return addDays(k, P.type === "2weeks" ? 14 : 7);
+  };
+  const periodEnd = k => addDays(nextPeriod(k), -1);
+  const payDate = k => addDays(periodEnd(k), Number(P.payDelay) || 0);
+  const shiftPay = s => {
+    const c = cfgOf(s.point), sales = Number(s.sales) || 0, none = s.sales === null || s.sales === undefined || s.sales === "";
+    if (c.type === "fixed") return Number(c.fixed) || 0;
+    if (c.type === "hourly") return (Number(s.hours) || 0) * (Number(c.hourly) || 0);
+    if (c.type === "fixedPercent") return (Number(c.fixed) || 0) + sales * (Number(c.percent) || 0) / 100;
+    if (none) return Number(c.minPay) || 0;
+    return sales < (Number(c.minSales) || 0) ? (Number(c.minPay) || 0) : sales * (Number(c.percent) || 0) / 100;
+  };
+  const rate = c => !c || c === base ? 1 : (Number(rates[c]) || 1);
+  return { R, base, cfgOf, periodStart, periodEnd, payDate, shiftPay, rate, money: (x, c) => num(x) + " " + (CURS[c || base] || c || base) };
+}
+function summaryText(data) {
+  const C = calcFor(data), t = todayFor(data), k = C.periodStart(t), w = (data.weeks || {})[k] || { shifts: [] };
+  let pay = 0, extra = 0, missing = 0, multi = false;
+  for (const s of w.shifts || []) {
+    const c = C.cfgOf(s.point);
+    pay += C.shiftPay(s) * C.rate(c.currency); extra += (Number(s.courier) || 0) * C.rate(c.currency);
+    if (c.currency !== C.base) multi = true;
+    if (((c.type === "percent" || c.type === "fixedPercent") && (s.sales === null || s.sales === undefined)) || (c.type === "hourly" && !s.hours)) missing++;
+  }
+  const ded = ((data.debts || {}).payments || []).filter(x => x.week === k && x.deduction).reduce((a, x) => a + (Number(x.kzt) || 0), 0);
+  const n = (w.shifts || []).length;
+  return "К выплате " + (multi ? "примерно " : "") + C.money(pay + extra - ded) + " за " + dmy(k).slice(3) + "–" + dmy(C.periodEnd(k)).slice(3) +
+    ", выплата " + dmy(C.payDate(k)).toLowerCase() + ". Смен: " + n + (missing ? ", без данных: " + missing : "") + ".";
+}
+
+// ================= ключ для Siri / «Быстрых команд» =================
+function loginByKey(key) {
+  if (!/^[0-9a-f]{32}$/.test(key || "")) return null;
+  for (const [login, a] of Object.entries(accounts)) if (a.apiKey && a.apiKey.length === key.length && crypto.timingSafeEqual(Buffer.from(a.apiKey), Buffer.from(key))) return login;
+  return null;
+}
+function sendText(res, code, text) { res.writeHead(code, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }); res.end(text); }
+function siri(req, res, url) {
+  const q = new URL(req.url, "http://x").searchParams;
+  if (tooMany("siri:" + clientIp(req), 120, 10)) return sendText(res, 429, "Слишком много запросов, попробуй позже.");
+  const login = loginByKey(q.get("key") || "");
+  if (!login) return sendText(res, 401, "Неверный ключ. Возьми новый в приложении: Настройки → Siri.");
+  const cur = loadData(login), data = cur.data;
+  if (url === "/api/v1/summary") return sendText(res, 200, summaryText(data));
+  if (url === "/api/v1/points") { const C = calcFor(data); return sendText(res, 200, (C.R.points || []).join("\n")); }
+  if (url === "/api/v1/report") {
+    const c = data.cache || {};
+    if (!c.report) return sendText(res, 200, "Отчёт появится после того, как откроешь приложение.");
+    return sendText(res, 200, c.report + (c.at && cur.siriAt && cur.siriAt > c.at ? "\n\n(смены, добавленные через Siri, появятся в отчёте после открытия приложения)" : ""));
+  }
+  if (url === "/api/v1/shift") {
+    const C = calcFor(data), pts = C.R.points || [];
+    if (!pts.length) return sendText(res, 400, "Сначала добавь точку в приложении.");
+    const want = String(q.get("point") || "").trim().toLowerCase();
+    const point = want ? pts.find(p => p.toLowerCase() === want) || pts.find(p => p.toLowerCase().includes(want)) : pts[0];
+    if (!point) return sendText(res, 400, "Нет точки «" + q.get("point") + "». Есть: " + pts.join(", ") + ".");
+    const t = todayFor(data), date = /^\d{4}-\d{2}-\d{2}$/.test(q.get("date") || "") ? q.get("date") : t;
+    const numQ = k => { const v = String(q.get(k) || "").replace(/[^0-9.,]/g, "").replace(",", "."); return v === "" ? null : Number(v); };
+    const shift = { id: Date.now().toString(36) + crypto.randomBytes(2).toString("hex"), date, point, sales: numQ("sales"), hours: numQ("hours"), courier: numQ("extra") || 0 };
+    const k = C.periodStart(date);
+    if (!data.weeks) data.weeks = {};
+    const w = data.weeks[k] || (data.weeks[k] = { shifts: [] });
+    (w.shifts || (w.shifts = [])).push(shift); w.updatedAt = Date.now();
+    saveData(login, { ...cur, rev: cur.rev + 1, data, siriAt: Date.now() });
+    const c = C.cfgOf(point);
+    return sendText(res, 200, "Добавил смену: " + dmy(date) + ", " + point + (shift.sales !== null ? ", продажи " + num(shift.sales) : "") + (shift.hours ? ", " + num(shift.hours) + " ч" : "") +
+      " — " + C.money(C.shiftPay(shift), c.currency) + ". " + summaryText(data));
+  }
+  sendText(res, 404, "Нет такой команды.");
+}
+
+// ================= пуши с сервера (Web Push для сайта на экране «Домой») =================
+let webpush = null;
+try { webpush = require("web-push"); } catch (e) { console.log("web-push не установлен — пуши с сервера выключены"); }
+const VAPID_FILE = path.join(DATA_DIR, "vapid.json"), PUSH_FILE = path.join(DATA_DIR, "push.json");
+let vapid = null;
+if (webpush) {
+  vapid = readJSON(VAPID_FILE, null);
+  if (!vapid) { vapid = webpush.generateVAPIDKeys(); writeJSON(VAPID_FILE, vapid); }
+  webpush.setVapidDetails("mailto:push@zarplata.app", vapid.publicKey, vapid.privateKey);
+}
+let pushDb = readJSON(PUSH_FILE, {}); // login -> { subs: [], events: [{ at, title, body }] }
+const pushUser = login => pushDb[login] || (pushDb[login] = { subs: [], events: [] });
+async function pushTick() {
+  if (!webpush) return;
+  const now = Date.now(); let changed = false;
+  for (const [login, u] of Object.entries(pushDb)) {
+    const due = u.events.filter(e => e.at <= now);
+    if (!due.length) continue;
+    u.events = u.events.filter(e => e.at > now); changed = true;
+    for (const e of due.filter(e => now - e.at < 6 * 3600e3)) { // старше 6 часов — уже не шлём
+      for (const sub of u.subs.slice()) {
+        try { await webpush.sendNotification(sub, JSON.stringify({ title: e.title, body: e.body }), { TTL: 3600 }); }
+        catch (err) { if (err.statusCode === 404 || err.statusCode === 410) u.subs = u.subs.filter(x => x.endpoint !== sub.endpoint); }
+      }
+    }
+  }
+  if (changed) writeJSON(PUSH_FILE, pushDb);
+}
+setInterval(pushTick, 60e3);
+
 function api(req, res, url) {
   const ip = clientIp(req);
 
@@ -136,8 +265,35 @@ function api(req, res, url) {
     send(res, 200, { token: newSession(key, !!b.temp), login: acc.login });
   });
 
+  if (url.startsWith("/api/v1/")) return siri(req, res, url);
+  if (url === "/api/push/key") return send(res, 200, { key: vapid ? vapid.publicKey : null });
+
   const s = sessionOf(req);
   if (!s) return send(res, 401, { error: "Нужно войти" });
+
+  // ключ для Siri: получить (GET), создать новый (POST), удалить (DELETE)
+  if (url === "/api/apikey") {
+    const acc = accounts[s.login];
+    if (req.method === "POST") { acc.apiKey = crypto.randomBytes(16).toString("hex"); writeJSON(USERS_FILE, accounts); }
+    if (req.method === "DELETE") { delete acc.apiKey; writeJSON(USERS_FILE, accounts); }
+    return send(res, 200, { key: acc.apiKey || null });
+  }
+  // пуши: подписка устройства и расписание напоминаний (приложение само считает, когда что слать)
+  if (url === "/api/push/subscribe" && req.method === "POST") return readBody(req, b => {
+    if (!b || !b.sub || !b.sub.endpoint) return send(res, 400, { error: "Нет подписки" });
+    const u = pushUser(s.login); u.subs = u.subs.filter(x => x.endpoint !== b.sub.endpoint); u.subs.push(b.sub);
+    if (u.subs.length > 10) u.subs = u.subs.slice(-10);
+    writeJSON(PUSH_FILE, pushDb); send(res, 200, { ok: true });
+  });
+  if (url === "/api/push/unsubscribe" && req.method === "POST") return readBody(req, b => {
+    const u = pushUser(s.login); u.subs = u.subs.filter(x => !b || x.endpoint !== b.endpoint);
+    writeJSON(PUSH_FILE, pushDb); send(res, 200, { ok: true });
+  });
+  if (url === "/api/push/schedule" && req.method === "POST") return readBody(req, b => {
+    const ev = (b && Array.isArray(b.events) ? b.events : []).slice(0, 100)
+      .map(e => ({ at: Number(e.at), title: String(e.title || "").slice(0, 100), body: String(e.body || "").slice(0, 300) })).filter(e => e.at > Date.now());
+    pushUser(s.login).events = ev; writeJSON(PUSH_FILE, pushDb); send(res, 200, { ok: true, count: ev.length });
+  });
 
   if (url === "/api/logout" && req.method === "POST") {
     delete sessions[s.key]; writeJSON(SESSIONS_FILE, sessions);
@@ -163,7 +319,7 @@ function api(req, res, url) {
       const cur = loadData(s.login);
       if (msg.baseRev !== cur.rev) return send(res, 409, cur); // кто-то успел записать раньше
       if (!msg.data.debts && cur.data.debts) msg.data.debts = cur.data.debts;
-      const next = { rev: cur.rev + 1, data: msg.data };
+      const next = { rev: cur.rev + 1, data: msg.data, siriAt: cur.siriAt };
       saveData(s.login, next);
       send(res, 200, { rev: next.rev });
     });
@@ -181,7 +337,7 @@ http.createServer((req, res) => {
   if (APP_ORIGINS.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-    res.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS");
     res.setHeader("Vary", "Origin");
   }
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
