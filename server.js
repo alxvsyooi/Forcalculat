@@ -124,11 +124,13 @@ function todayFor(data) {
 function calcFor(data) {
   const d = data.debts || {}, R = d.settings || { percent: 20, minSales: 35000, minPay: 7000, points: [] };
   const P = R.period || { type: "week", startDow: 1, payDelay: 1 }, base = R.currency || "KZT", rates = d.rates || {};
+  const N = P.type === "day" ? 1 : Math.max(1, Math.min(90, Number(P.everyDays) || 10));
   const cfgOf = pt => ({ type: "percent", percent: R.percent, minSales: R.minSales, minPay: R.minPay, fixed: 0, hourly: 0, currency: base, ...((R.pointCfg || {})[pt] || {}) });
   const periodStart = date => {
     const x = parseD(date);
     if (P.type === "month") { const m = Math.max(1, Math.min(28, P.monthStart || 1)); if (x.getDate() < m) x.setMonth(x.getMonth() - 1); x.setDate(m); return iso(x); }
     if (P.type === "halfmonth") { x.setDate(x.getDate() <= 15 ? 1 : 16); return iso(x); }
+    if (P.type === "day" || P.type === "custom") { const a = P.anchor || "2026-01-05", diff = Math.round((parseD(date) - parseD(a)) / 864e5); return addDays(a, Math.floor(diff / N) * N); }
     let st = addDays(date, -((x.getDay() - (P.startDow ?? 1) + 7) % 7));
     if (P.type === "2weeks") { const diff = Math.round((parseD(st) - parseD(P.anchor || "2026-01-05")) / 864e5 / 7); if (((diff % 2) + 2) % 2 === 1) st = addDays(st, -7); }
     return st;
@@ -136,6 +138,7 @@ function calcFor(data) {
   const nextPeriod = k => {
     if (P.type === "month") { const x = parseD(k); x.setMonth(x.getMonth() + 1); return iso(x); }
     if (P.type === "halfmonth") { const x = parseD(k); if (x.getDate() === 1) x.setDate(16); else { x.setMonth(x.getMonth() + 1); x.setDate(1); } return iso(x); }
+    if (P.type === "day" || P.type === "custom") return addDays(k, N);
     return addDays(k, P.type === "2weeks" ? 14 : 7);
   };
   const periodEnd = k => addDays(nextPeriod(k), -1);
