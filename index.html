@@ -192,6 +192,30 @@
   .fab { position:fixed; right:16px; bottom:calc(96px + env(safe-area-inset-bottom)); z-index:21; width:56px; height:56px; min-height:56px; border-radius:16px; padding:16px;
          background:var(--primary-c); color:var(--on-primary-c); box-shadow:0 3px 8px rgba(0,0,0,.3); transition:transform .2s; }
   .fab.open { transform:rotate(45deg); }
+  .fab[hidden] { display:none; }
+  /* «+» в центре нижней панели */
+  .fab.center { position:relative; right:auto; bottom:auto; width:56px; height:56px; flex-shrink:0; margin:-26px 4px 0; border-radius:50%;
+                background:var(--primary); color:var(--on-primary); box-shadow:0 4px 12px rgba(0,0,0,.35); align-self:flex-start; }
+  .nb { flex:1; width:auto; }
+
+  /* заставка при запуске: монетки падают в стопку */
+  #splash { position:fixed; inset:0; z-index:100; background:var(--surface); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px;
+            transition:opacity .35s ease; }
+  #splash.hide { opacity:0; pointer-events:none; }
+  .coins { position:relative; width:84px; height:96px; }
+  .coin { position:absolute; left:12px; width:60px; height:20px; border-radius:50%; background:var(--primary); box-shadow:inset 0 -4px 0 rgba(0,0,0,.25);
+          opacity:0; animation:drop .55s cubic-bezier(.3,1.4,.6,1) forwards; }
+  .coin:nth-child(1) { bottom:0; animation-delay:.05s; }
+  .coin:nth-child(2) { bottom:16px; animation-delay:.3s; background:var(--primary-c); }
+  .coin:nth-child(3) { bottom:32px; animation-delay:.55s; }
+  .coin:nth-child(4) { bottom:48px; animation-delay:.8s; background:var(--primary-c); }
+  @keyframes drop { 0% { transform:translateY(-120px) scaleX(.85); opacity:0; } 60% { opacity:1; } 100% { transform:none; opacity:1; } }
+  .splash-title { font-size:24px; font-weight:400; letter-spacing:.5px; opacity:0; animation:fadeup .5s ease 1.1s forwards; }
+  .splash-dots { display:flex; gap:6px; opacity:0; animation:fadeup .4s ease 1.3s forwards; }
+  .splash-dots i { width:8px; height:8px; border-radius:50%; background:var(--primary); animation:pulse 1s ease-in-out infinite; }
+  .splash-dots i:nth-child(2) { animation-delay:.15s; } .splash-dots i:nth-child(3) { animation-delay:.3s; }
+  @keyframes fadeup { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  @keyframes pulse { 0%,100% { transform:scale(.6); opacity:.4; } 50% { transform:scale(1); opacity:1; } }
   .sheet { position:fixed; left:0; right:0; bottom:0; z-index:19; background:var(--surface-c-low); border-radius:28px 28px 0 0;
            padding:8px 16px calc(100px + env(safe-area-inset-bottom)); transform:translateY(105%); transition:transform .25s cubic-bezier(.2,0,0,1); max-width:600px; margin:0 auto; }
   .sheet::before { content:""; display:block; width:32px; height:4px; border-radius:2px; background:var(--outline); opacity:.6; margin:6px auto 10px; }
@@ -232,6 +256,8 @@
 </style>
 </head>
 <body>
+<div id="splash"><div class="coins"><span class="coin"></span><span class="coin"></span><span class="coin"></span><span class="coin"></span></div>
+  <div class="splash-title">Зарплата</div><div class="splash-dots"><i></i><i></i><i></i></div></div>
 <!-- ================= ВХОД ================= -->
 <div id="authView" class="center" hidden>
   <h1>Зарплата</h1>
@@ -420,6 +446,10 @@
   <h2>Siri и Быстрые команды</h2>
   <div id="siriBox"></div>
 </div>
+<div class="card" data-sub="nav">
+  <h2>Нижнее меню</h2>
+  <div id="navSettings"></div>
+</div>
 <div class="card" data-sub="view">
   <h2>Вид</h2>
   <div class="grid">
@@ -476,13 +506,7 @@
 </main>
 
 <!-- нижняя панель -->
-<nav class="bottomnav">
-  <button class="nb" data-sec="salary"><span class="ind" data-ic="wallet"></span>Зарплата</button>
-  <button class="nb" data-sec="expenses"><span class="ind" data-ic="cart"></span>Расходы</button>
-  <button class="nb" data-sec="debts"><span class="ind" data-ic="down"></span>Долги</button>
-  <button class="nb" data-sec="plan"><span class="ind" data-ic="cal"></span>План</button>
-  <button class="nb" data-sec="savings"><span class="ind" data-ic="flag"></span>Копилка</button>
-</nav>
+<nav class="bottomnav" id="bottomnav"></nav>
 <button class="fab" id="fab" aria-label="Добавить" data-ic="add"></button>
 <div class="shade" id="sheetShade" hidden></div>
 <div class="sheet" id="sheet">
@@ -1599,6 +1623,7 @@ function showSection(name) {
   for (const k of Object.keys(SECTIONS)) document.getElementById("sec-" + k).hidden = k !== name;
   document.getElementById("secTitle").textContent = SECTIONS[name];
   document.querySelectorAll(".mi, .nb").forEach(b => b.classList.toggle("on", b.dataset.sec === name));
+  document.getElementById("fab").hidden = NAV().fab === "none";
   closeSheet(); closeDrop(); renderPeriod();
   if (name === "notifications") renderNotifs();
   if (name === "plan") renderPlanTab();
@@ -1611,7 +1636,88 @@ function closeMenu() { document.getElementById("drawer").classList.remove("open"
 document.getElementById("menuBtn").onclick = openMenu;
 document.getElementById("shade").onclick = closeMenu;
 document.getElementById("bellBtn").onclick = () => showSection("notifications");
-document.querySelectorAll(".mi, .nb").forEach(b => b.onclick = () => showSection(b.dataset.sec));
+document.querySelectorAll(".mi").forEach(b => b.onclick = () => showSection(b.dataset.sec));
+
+// ---------- нижнее меню: какие разделы, порядок, где «+» (Настройки → Нижнее меню) ----------
+const NAV_ITEMS = { salary: ["wallet", "Зарплата"], expenses: ["cart", "Расходы"], debts: ["down", "Долги"], plan: ["cal", "План"], savings: ["flag", "Копилка"],
+  notifications: ["bell", "Уведомл."], account: ["person", "Профиль"], settings: ["gear", "Настройки"] };
+function NAV() {
+  const d = D(); if (!d.nav) d.nav = { items: ["salary", "expenses", "debts", "plan"], fab: "center" };
+  d.nav.items = d.nav.items.filter(k => NAV_ITEMS[k]);
+  return d.nav;
+}
+function navMax() { return NAV().fab === "center" ? 4 : 5; }
+let navLongBound = false;
+function renderNav() {
+  if (!navLongBound) { navLongBound = true; onLongPress(document.getElementById("fab"), navEditor);
+    onLongPress(document.getElementById("bottomnav"), navEditor, ".nb, .fab"); }
+  const cfg = NAV(), nav = document.getElementById("bottomnav"), fab = document.getElementById("fab");
+  nav.innerHTML = "";
+  const items = cfg.items.slice(0, navMax());
+  const btn = k => { const b = el("button", { class: "nb" + (k === section ? " on" : ""), onclick: () => showSection(k) }); b.dataset.sec = k;
+    b.append(el("span", { class: "ind", html: ic(NAV_ITEMS[k][0]) }), NAV_ITEMS[k][1]);
+    onLongPress(b, () => navItemMenu(k)); return b; };
+  const half = Math.ceil(items.length / 2);
+  items.forEach((k, i) => { if (cfg.fab === "center" && i === half) nav.append(fab); nav.append(btn(k)); });
+  if (cfg.fab === "center" && items.length < 2) nav.append(fab);
+  fab.classList.toggle("center", cfg.fab === "center");
+  fab.hidden = cfg.fab === "none";
+  if (cfg.fab === "right") document.body.append(fab);
+  nav.hidden = !items.length;
+}
+// долгое нажатие на кнопку панели — быстрые действия без захода в настройки
+function navItemMenu(k) {
+  const cfg = NAV(), i = cfg.items.indexOf(k), re = () => { saveDebts(); renderNav(); };
+  const others = Object.keys(NAV_ITEMS).filter(x => !cfg.items.includes(x));
+  actionSheet(NAV_ITEMS[k][1], [
+    ...(i > 0 ? [["← Левее", () => { [cfg.items[i - 1], cfg.items[i]] = [cfg.items[i], cfg.items[i - 1]]; re(); }]] : []),
+    ...(i < cfg.items.length - 1 ? [["Правее →", () => { [cfg.items[i + 1], cfg.items[i]] = [cfg.items[i], cfg.items[i + 1]]; re(); }]] : []),
+    ...(others.length ? [["Заменить на…", () => actionSheet("Что поставить вместо «" + NAV_ITEMS[k][1] + "»", others.map(x => [NAV_ITEMS[x][1], () => { cfg.items[i] = x; re(); }]))]] : []),
+    ...(cfg.items.length > 1 ? [["Убрать из панели", () => { cfg.items.splice(i, 1); re(); }, "minus"]] : []),
+    ["Настроить панель…", navEditor],
+  ]);
+}
+function navEditor() {
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet", style: "max-height:85vh; overflow-y:auto" }), box = el("div");
+  shade.onclick = () => { shade.remove(); sh.remove(); };
+  sh.append(el("div", { style: "font-weight:500; font-size:16px; padding:0 8px 8px", textContent: "Нижняя панель" }), box,
+    el("div", { class: "actions", style: "margin-top:12px" }, el("button", { textContent: "Готово", onclick: shade.onclick })));
+  document.body.append(shade, sh);
+  renderNavSettings(box);
+}
+// долгое нажатие (0,5 с) — палец можно чуть сдвинуть; обычный тап после него не срабатывает
+function onLongPress(node, fn, skip) {
+  let t = null, x0 = 0, y0 = 0, fired = false;
+  const start = (x, y, target) => { fired = false; if (skip && target && target.closest(skip)) return; x0 = x; y0 = y; clearTimeout(t); t = setTimeout(() => { fired = true; haptic(); fn(); }, 500); };
+  const stop = () => clearTimeout(t);
+  node.addEventListener("touchstart", e => start(e.touches[0].clientX, e.touches[0].clientY, e.target), { passive: true });
+  node.addEventListener("touchmove", e => { if (Math.hypot(e.touches[0].clientX - x0, e.touches[0].clientY - y0) > 10) stop(); }, { passive: true });
+  node.addEventListener("touchend", stop); node.addEventListener("touchcancel", stop);
+  node.addEventListener("mousedown", e => start(e.clientX, e.clientY, e.target)); node.addEventListener("mouseup", stop); node.addEventListener("mouseleave", stop);
+  node.addEventListener("contextmenu", e => e.preventDefault());
+  node.addEventListener("click", e => { if (fired) { e.stopImmediatePropagation(); e.preventDefault(); fired = false; } }, true);
+}
+function renderNavSettings(target) {
+  const cfg = NAV(), box = target || document.getElementById("navSettings"); box.innerHTML = "";
+  const again = () => renderNavSettings(box);
+  box.append(field("Кнопка «+» (быстрое добавление)", select([["center", "В центре нижней панели"], ["right", "Справа над панелью"], ["none", "Не показывать"]], cfg.fab,
+    v => { cfg.fab = v; cfg.items = cfg.items.slice(0, navMax()); saveDebts(); renderNav(); again(); })));
+  box.append(el("h3", { textContent: "Разделы внизу (до " + navMax() + ")" }));
+  const order = [...cfg.items, ...Object.keys(NAV_ITEMS).filter(k => !cfg.items.includes(k))];
+  for (const k of order) {
+    const on = cfg.items.includes(k), idx = cfg.items.indexOf(k);
+    const move = dir => { const a = cfg.items, j = idx + dir; if (j < 0 || j >= a.length) return; [a[idx], a[j]] = [a[j], a[idx]]; saveDebts(); renderNav(); again(); };
+    box.append(el("div", { class: "li" },
+      el("span", { class: "av", html: ic(NAV_ITEMS[k][0]) }),
+      el("label", { class: "check tx", style: "margin:0" }, el("input", { type: "checkbox", checked: on, onchange: e => {
+        if (e.target.checked) { if (cfg.items.length >= navMax()) { alert("Внизу помещается не больше " + navMax() + ". Убери один раздел."); e.target.checked = false; return; } cfg.items.push(k); }
+        else cfg.items = cfg.items.filter(x => x !== k);
+        saveDebts(); renderNav(); again(); } }), { "account": "Профиль", "notifications": "Уведомления" }[k] || NAV_ITEMS[k][1]),
+      on ? el("span", { class: "actions" }, el("button", { class: "text small", textContent: "↑", disabled: idx === 0, onclick: () => move(-1) }),
+        el("button", { class: "text small", textContent: "↓", disabled: idx === cfg.items.length - 1, onclick: () => move(1) })) : null));
+  }
+  box.append(el("div", { class: "muted", style: "margin-top:8px", textContent: "Всё, чего нет внизу, открывается из меню ☰. Быстро: зажми кнопку на нижней панели." }));
+}
 
 // ---------- «+»: быстрое добавление ----------
 function openSheet() { document.getElementById("sheet").classList.add("open"); document.getElementById("sheetShade").hidden = false; document.getElementById("fab").classList.add("open"); }
@@ -1865,6 +1971,7 @@ const SET_SUBS = [
   ["money", "💱", "Деньги", () => "Еда " + money(D().food || 0) + " · курсов: " + Object.keys(D().rates).filter(c => c !== BASE()).length],
   ["recurring", "🔁", "Ежемесячные платежи", () => (D().recurring || []).length ? (D().recurring || []).map(r => r.title).join(", ") : "Аренда, интернет и т. п."],
   ["siri", "🎙", "Siri и Быстрые команды", () => siriKey ? "Ключ есть · 3 команды" : "Сколько заплатят, добавь смену, отчёт"],
+  ["nav", "🧭", "Нижнее меню", () => NAV().items.map(k => NAV_ITEMS[k][1]).join(", ") + " · «+» " + ({ center: "в центре", right: "справа", none: "скрыт" }[NAV().fab])],
   ["view", "🎨", "Вид", () => ({ auto: "Как в системе", light: "Светлая", dark: "Тёмная" }[viewCfg().theme || "auto"]) + " · " + Math.round((viewCfg().scale || 1) * 100) + "%"],
 ];
 let siriKey = null;
@@ -1908,6 +2015,7 @@ function showSub(name) {
   setSub = name;
   if (name === "siri") renderSiri();
   if (name === "recurring") renderRecurList();
+  if (name === "nav") renderNavSettings();
   document.getElementById("setMenu").hidden = !!name;
   document.getElementById("setBack").hidden = !name;
   document.querySelectorAll("#sec-settings [data-sub]").forEach(c => c.hidden = c.dataset.sub !== name);
@@ -2189,7 +2297,7 @@ async function doSync() {
       if (r.status !== 409) throw new Error("http");
       server = r.json; // конфликт — сливаем ещё раз
     }
-    if (changed) { if (periodStart(week) !== week) week = periodStart(today()); render(); renderDebts(); updateBadge(); schedulePushLater(); if (section === "settings") renderSettings(); } // перерисовываем, только если пришли изменения с другого устройства
+    if (changed) { renderNav(); if (periodStart(week) !== week) week = periodStart(today()); render(); renderDebts(); updateBadge(); schedulePushLater(); if (section === "settings") renderSettings(); } // перерисовываем, только если пришли изменения с другого устройства
     setStatus("✓ " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }));
   } catch (e) {
     if (e.message === "auth") { syncing = false; alert("Сессия закончилась, войди заново"); logout(true); return; }
@@ -2430,11 +2538,13 @@ function openApp(unlocked) {
   { const before = JSON.stringify(data.debts); migrateAdvances(); if (JSON.stringify(data.debts) !== before && data.debts.updatedAt) data.debts.updatedAt = Date.now(); }
   prune(); store();
   document.body.classList.add("app");
-  showSection(section); render(); renderDebts(); renderAccount(); updateBadge(); doSync(); schedulePushLater();
+  renderNav(); showSection(section); render(); renderDebts(); renderAccount(); updateBadge(); doSync(); schedulePushLater();
 }
 try { auth = JSON.parse(sessionStorage.getItem(AUTH_KEY) || localStorage.getItem(AUTH_KEY) || "null"); } catch (e) { auth = null; }
 if (auth && auth.token) { loadLocal(); openApp(); } else { auth = null; setAuthMode("login"); showView("authView"); }
 if (!NATIVE && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// заставка: даём анимации доиграть (~1.5 с от запуска), потом плавно убираем
+setTimeout(() => { const sp = document.getElementById("splash"); sp.classList.add("hide"); setTimeout(() => sp.remove(), 400); }, Math.max(0, 1500 - performance.now()));
 </script>
 </body>
 </html>
