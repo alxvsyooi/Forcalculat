@@ -232,6 +232,10 @@
   .act { display:flex; align-items:center; gap:16px; width:100%; background:transparent; color:var(--on-surface); text-align:left; font-size:16px; font-weight:400;
          min-height:56px; padding:0 8px; border-radius:28px; }
   .act.minus { color:var(--error); }
+  /* глазок у пароля */
+  .pw { position:relative; }
+  .pw input { padding-right:48px; }
+  .pw .eye { position:absolute; right:4px; top:4px; width:40px; height:40px; min-height:40px; padding:8px; border-radius:50%; background:transparent; color:var(--on-surface-v); }
   .act .ic { width:40px; height:40px; border-radius:12px; background:var(--secondary-c); color:var(--on-secondary-c); display:flex; align-items:center; justify-content:center; padding:8px; }
 
   /* всплывающее окно (MD3 dialog): появляется по центру с лёгким увеличением */
@@ -486,6 +490,7 @@
 </div>
   <div class="card" data-sub="money">
     <h2>Деньги</h2>
+    <div style="margin-bottom:12px"><label>Основная валюта (во всём приложении)</label><div id="moneyCurrency"></div></div>
     <div class="grid">
       <div class="full"><label>Еда и дорога за период (откладывается с каждой ЗП)</label><input type="number" inputmode="numeric" id="foodSet"></div>
     </div>
@@ -499,6 +504,7 @@
 <div class="card">
   <div class="row"><h2>Аккаунт</h2><span class="muted" id="syncStatus"></span></div>
   <div class="line"><span>Логин</span><b id="accLogin"></b></div>
+  <div style="margin:8px 0"><label>Основная валюта (во всём приложении)</label><div id="accCurrency"></div></div>
   <div id="accSecurity">
     <div class="line"><span>Код-пароль</span><span id="pinState"></span></div>
     <div class="line"><span>Face ID / отпечаток</span><span id="faceState"></span></div>
@@ -1295,11 +1301,22 @@ const ICONS = {
   check: "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
   edit: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
   repeat: "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z",
+  eye: "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z",
+  eyeoff: "M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z",
   food: "M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4z",
 };
 function ic(name) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (ICONS[name] || "") + '"/></svg>'; }
+// глазок: показать / скрыть пароль
+function addEye(input) {
+  if (!input || input.dataset.eye) return input; input.dataset.eye = 1;
+  const wrap = el("div", { class: "pw" }), b = el("button", { type: "button", class: "eye", html: ic("eye"), "aria-label": "Показать пароль" });
+  b.onclick = e => { e.preventDefault(); const show = input.type === "password"; input.type = show ? "text" : "password"; b.innerHTML = ic(show ? "eyeoff" : "eye"); input.focus(); };
+  input.parentNode ? (input.parentNode.insertBefore(wrap, input), wrap.append(input, b)) : wrap.append(input, b);
+  return wrap;
+}
 function applyIcons(root) { (root || document).querySelectorAll("[data-ic]").forEach(e => { if (!e.dataset.icDone) { e.insertAdjacentHTML("afterbegin", ic(e.dataset.ic)); e.dataset.icDone = 1; } }); }
 applyIcons();
+["authPass", "authPass2", "authLegacy"].forEach(id => addEye(document.getElementById(id)));
 
 // ---------- меню действий снизу (MD3 bottom sheet) ----------
 function actionSheet(title, actions) {
@@ -1988,7 +2005,7 @@ const SET_SUBS = [
   ["work", "💼", "Работа", () => "Платят: " + periodName() + " · выплата " + fmtDate(payDate(periodStart(today()))).toLowerCase() + " · " + CUR[BASE()]],
   ["report", "📝", "Отчёт", () => SET().report.mode === "template" ? "Свой шаблон" : "Простой"],
   ["notify", "🔔", "Уведомления", () => (NOTIFY().push ? "Пуши вкл" : "Пуши выкл") + " · " + remindOffsets().map(x => x === 0 ? "в день" : x).join(", ")],
-  ["money", "💱", "Деньги", () => "Еда " + money(D().food || 0) + " · курсов: " + Object.keys(D().rates).filter(c => c !== BASE()).length],
+  ["money", "💱", "Деньги и валюта", () => CURRENCIES[BASE()][1] + " " + CUR[BASE()] + " · еда " + money(D().food || 0) + " · курсов: " + Object.keys(D().rates).filter(c => c !== BASE()).length],
   ["recurring", "🔁", "Ежемесячные платежи", () => (D().recurring || []).length ? (D().recurring || []).map(r => r.title).join(", ") : "Аренда, интернет и т. п."],
   ["siri", "🎙", "Siri и Быстрые команды", () => siriKey ? "Ключ есть · 3 команды" : "Сколько заплатят, добавь смену, отчёт"],
   ["nav", "🧭", "Нижнее меню", () => NAV().items.map(k => NAV_ITEMS[k][1]).join(", ") + " · «+» " + ({ center: "в центре", right: "справа", none: "скрыт" }[NAV().fab])],
@@ -2119,15 +2136,26 @@ function periodChanged(old) {
 function changeBase(nc) {
   const R = SET(), oc = R.currency, rates = D().rates;
   if (nc === oc) return;
-  if (!rates[nc] && !confirm("Нет курса " + CUR[nc] + " к " + CUR[oc] + ". Суммы в основной валюте останутся числами как есть, курсы задай в «Деньги». Продолжить?")) { renderWorkSettings(); return; }
+  if (!rates[nc] && !confirm("Сменить основную валюту на " + CUR[nc] + "? Курс " + CUR[nc] + " к " + CUR[oc] + " не задан — другие валюты пересчитаешь в «Деньгах».")) { renderCurrencyPickers(); renderWorkSettings(); return; }
   const k = rates[nc] || 1, nr = {};
   rates[oc] = 1;
   for (const [c, v] of Object.entries(rates)) if (c !== nc) nr[c] = Math.round(v / k * 10000) / 10000;
   D().rates = nr; R.currency = nc;
-  saveDebts(); renderSettings(); render(); renderDebts();
+  // точки и люди в старой основной валюте — тоже на новую (числа те же, меняется только валюта)
+  const pts = points().filter(p => cfgOf(p).currency === oc), ppl = D().people.filter(p => (p.currency || oc) === oc);
+  if ((pts.length || ppl.length) && confirm("Перевести на " + CUR[nc] + " и всё остальное, что сейчас в " + CUR[oc] + "?\n" +
+      (pts.length ? "Точки: " + pts.join(", ") + "\n" : "") + (ppl.length ? "Долги: " + ppl.map(p => p.name).join(", ") + "\n" : "") + "Суммы останутся теми же числами.")) {
+    for (const p of pts) pointCfgEdit(p).currency = nc;
+    for (const p of ppl) p.currency = nc;
+  }
+  saveDebts(); renderSettings(); render(); renderDebts(); renderAccount();
 }
 // курсы: для всех валют, что встречаются у точек и людей, плюс доллар
+function renderCurrencyPickers() {
+  for (const id of ["accCurrency", "moneyCurrency"]) { const b = document.getElementById(id); if (b) { b.innerHTML = ""; b.append(currencySelect(BASE(), v => changeBase(v))); } }
+}
 function renderRates() {
+  renderCurrencyPickers();
   const box = document.getElementById("ratesBox"); box.innerHTML = "";
   const rates = D().rates, base = BASE();
   const used = new Set(["USD", ...Object.keys(rates)]);
@@ -2403,7 +2431,7 @@ document.getElementById("passBtn").onclick = () => {
   const box = document.getElementById("passForm"); box.innerHTML = "";
   const o = el("input", { type: "password", autocomplete: "current-password" }), n1 = el("input", { type: "password", autocomplete: "new-password" }),
         n2 = el("input", { type: "password", autocomplete: "new-password" }), err = el("div", { class: "err" });
-  box.append(el("div", { class: "form stack" }, field("Старый пароль", o), field("Новый пароль", n1), field("Новый ещё раз", n2), err,
+  box.append(el("div", { class: "form stack" }, field("Старый пароль", addEye(o)), field("Новый пароль", addEye(n1)), field("Новый ещё раз", addEye(n2)), err,
     el("div", { class: "actions" },
       el("button", { textContent: "Сохранить", onclick: async () => {
         if (n1.value !== n2.value) { err.textContent = "Пароли не совпадают"; return; }
@@ -2524,6 +2552,7 @@ function renderAccount() {
   document.getElementById("drawerLogin").textContent = auth.login;
   document.getElementById("drawerAva").textContent = (auth.login[0] || "?").toUpperCase();
   document.getElementById("accLogin").textContent = auth.login + (auth.temp ? " (чужое устройство)" : "");
+  renderCurrencyPickers();
   document.getElementById("accSecurity").hidden = auth.temp;
   const c = lockCfg(), pinOn = !!c.hash, faceOn = !!c.cred;
   document.getElementById("pinState").textContent = pinOn ? "включён" : "выключен";
