@@ -14,28 +14,19 @@
   small { color:var(--muted); display:block; margin-bottom:16px; }
   button { font:inherit; font-weight:500; border:none; border-radius:20px; min-height:40px; padding:0 20px; width:100%; background:var(--accent); color:var(--on-accent); margin-top:8px; }
   button.ghost { background:transparent; color:var(--accent); border:1px solid var(--border); }
-  /* анимация: монетки падают в стопку */
-  #loading { display:flex; flex-direction:column; align-items:center; gap:22px; }
+  /* пока грузится — кружок и «Loading»; монетки проигрываются уже в приложении */
+  #loading { display:flex; flex-direction:column; align-items:center; gap:20px; }
   #loading[hidden] { display:none; }
-  .coins { position:relative; width:84px; height:96px; }
-  .coin { position:absolute; left:12px; width:60px; height:20px; border-radius:50%; background:var(--accent); box-shadow:inset 0 -4px 0 rgba(0,0,0,.25);
-          opacity:0; animation:drop .55s cubic-bezier(.3,1.4,.6,1) forwards; }
-  .coin:nth-child(1) { bottom:0; animation-delay:.05s; }
-  .coin:nth-child(2) { bottom:16px; animation-delay:.3s; background:var(--accent-c); }
-  .coin:nth-child(3) { bottom:32px; animation-delay:.55s; }
-  .coin:nth-child(4) { bottom:48px; animation-delay:.8s; background:var(--accent-c); }
-  @keyframes drop { 0% { transform:translateY(-120px) scaleX(.85); opacity:0; } 60% { opacity:1; } 100% { transform:none; opacity:1; } }
-  .title { font-size:24px; letter-spacing:.5px; opacity:0; animation:fadeup .5s ease 1.1s forwards; }
-  .dots { display:flex; gap:6px; opacity:0; animation:fadeup .4s ease 1.3s forwards; }
-  .dots i { width:8px; height:8px; border-radius:50%; background:var(--accent); animation:pulse 1s ease-in-out infinite; }
-  .dots i:nth-child(2) { animation-delay:.15s; } .dots i:nth-child(3) { animation-delay:.3s; }
-  @keyframes fadeup { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
-  @keyframes pulse { 0%,100% { transform:scale(.6); opacity:.4; } 50% { transform:scale(1); opacity:1; } }
+  .spinner { width:48px; height:48px; animation:spin 1.4s linear infinite; }
+  .spinner circle { fill:none; stroke:var(--accent); stroke-width:4; stroke-linecap:round; stroke-dasharray:1 150; animation:dash 1.4s ease-in-out infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes dash { 0% { stroke-dasharray:1 150; stroke-dashoffset:0; } 50% { stroke-dasharray:90 150; stroke-dashoffset:-35; } 100% { stroke-dasharray:90 150; stroke-dashoffset:-124; } }
+  .lt { font-size:15px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); }
+  body { -webkit-user-select:none; user-select:none; }
 </style>
 </head>
 <body>
-<div id="loading"><div class="coins"><span class="coin"></span><span class="coin"></span><span class="coin"></span><span class="coin"></span></div>
-  <div class="title">Зарплата</div><div class="dots"><i></i><i></i><i></i></div></div>
+<div id="loading"><svg class="spinner" viewBox="0 0 50 50"><circle cx="25" cy="25" r="20"/></svg><div class="lt">Loading…</div></div>
 <div class="card" id="offline" hidden>
   <p>У вас нет интернета, открыть оффлайн?</p>
   <small>*Все сохранения синхронизируются только после подключения к интернету</small>
@@ -64,7 +55,7 @@
         clearTimeout(timer);
         if (html.indexOf("<script>") < 0) throw new Error("bad page");
         try { localStorage.setItem(KEY, html); } catch (e) {}
-        showSoon(html);
+        show(html);
       })
       .catch(function () {
         clearTimeout(timer);
