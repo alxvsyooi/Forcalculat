@@ -95,6 +95,7 @@
   .muted { color:var(--on-surface-v); font-size:13px; }
   .big { font-size:32px; font-weight:400; letter-spacing:0; line-height:1.2; }
   .plus { color:var(--ok); } .minus { color:var(--error); } .warn { color:var(--warn); } .done { color:var(--ok); }
+  .warnbox { background:var(--error-c, rgba(200,60,60,.12)); color:var(--on-error-c, inherit); border-radius:12px; padding:12px; font-size:14px; line-height:1.4; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; }
   .line { display:flex; justify-content:space-between; gap:10px; padding:5px 0; }
   .line.total { border-top:1px solid var(--outline-v); margin-top:4px; padding-top:10px; font-weight:500; }
@@ -296,6 +297,20 @@
     <label class="check"><input type="checkbox" id="authTemp"> Чужое устройство (не запоминать)</label>
     <div class="err" id="authErr"></div>
     <button id="authGo" style="width:100%">Войти</button>
+    <button class="text" id="forgotBtn" style="width:100%">Забыли пароль?</button>
+    <button class="ghost" id="guestBtn" style="width:100%">Войти как гость</button>
+    <div id="guestUpBox" hidden class="stack">
+      <div class="muted">Данные гостевого режима перенесутся в аккаунт.</div>
+      <button class="ghost" id="guestBack" style="width:100%">Отмена — вернуться</button>
+    </div>
+    <div id="forgotBox" hidden class="stack" style="margin-top:4px">
+      <div class="muted">Напиши логин и как с тобой связаться — администратор сбросит пароль и пришлёт временный.</div>
+      <div><label>Логин</label><input type="text" id="fgLogin" autocapitalize="off" autocorrect="off"></div>
+      <div><label>Как связаться (телефон или Telegram)</label><input type="text" id="fgContact" placeholder="+7… или @ник"></div>
+      <div><label>Комментарий (можно пусто)</label><input type="text" id="fgNote"></div>
+      <div class="err" id="fgErr"></div>
+      <button class="tonal" id="fgSend" style="width:100%">Отправить запрос</button>
+    </div>
   </div>
 </div>
 
@@ -325,6 +340,7 @@
   <div class="who"><span class="ava" id="drawerAva"></span><div><b id="drawerLogin"></b><div class="muted" id="drawerSync"></div></div></div>
   <button class="mi" data-sec="account"><span data-ic="person"></span>Профиль</button>
   <button class="mi" data-sec="notifications"><span data-ic="bell"></span>Уведомления <span class="cnt" id="menuBadge" hidden></span></button>
+  <button class="mi" data-sec="admin" id="adminItem" hidden><span data-ic="person"></span>Запросы <span class="cnt" id="adminBadge" hidden></span></button>
   <div class="sep"></div>
   <button class="mi" data-sec="salary"><span data-ic="wallet"></span>Зарплата</button>
   <button class="mi" data-sec="expenses"><span data-ic="cart"></span>Расходы</button>
@@ -435,6 +451,18 @@
   </div>
 </section>
 
+<!-- ================= ЗАПРОСЫ (админ) ================= -->
+<section id="sec-admin" class="sec" hidden>
+  <div class="card">
+    <h2>Сбросить пароль по логину</h2>
+    <div class="row"><input type="text" id="admLogin" placeholder="логин" autocapitalize="off" autocorrect="off"><button id="admReset">Сбросить</button></div>
+  </div>
+  <div class="card">
+    <div class="row"><h2>Запросы «забыл пароль»</h2><button class="text small" id="admRefresh">Обновить</button></div>
+    <div id="admList"></div>
+  </div>
+</section>
+
 <!-- ================= УВЕДОМЛЕНИЯ ================= -->
 <section id="sec-notifications" class="sec" hidden>
   <div class="card">
@@ -505,6 +533,8 @@
   <div class="row"><h2>Аккаунт</h2><span class="muted" id="syncStatus"></span></div>
   <div class="line"><span>Логин</span><b id="accLogin"></b></div>
   <div style="margin:8px 0"><label>Основная валюта (во всём приложении)</label><div id="accCurrency"></div></div>
+  <div id="guestNote" hidden class="warnbox">Гостевой режим: данные хранятся только на этом устройстве. Если удалить приложение, очистить данные браузера или сменить телефон — всё пропадёт. Синхронизации и Siri нет.
+    <button id="guestUpgrade" style="width:100%;margin-top:10px">Создать аккаунт и сохранить данные</button></div>
   <div id="accSecurity">
     <div class="line"><span>Код-пароль</span><span id="pinState"></span></div>
     <div class="line"><span>Face ID / отпечаток</span><span id="faceState"></span></div>
@@ -1664,7 +1694,7 @@ function expenseForm(box, P, after, done) {
 }
 
 // ---------- разделы и меню ----------
-const SECTIONS = { salary: "Зарплата", expenses: "Расходы", debts: "Долги", plan: "План", savings: "Накопления", notifications: "Уведомления", settings: "Настройки", account: "Профиль" };
+const SECTIONS = { admin: "Запросы", salary: "Зарплата", expenses: "Расходы", debts: "Долги", plan: "План", savings: "Накопления", notifications: "Уведомления", settings: "Настройки", account: "Профиль" };
 let section = "salary";
 try { section = localStorage.getItem("salary-section") || "salary"; } catch (e) {}
 if (!SECTIONS[section]) section = "salary";
@@ -1677,6 +1707,7 @@ function showSection(name) {
   document.getElementById("fab").hidden = NAV().fab === "none";
   closeSheet(); closeDrop(); renderPeriod();
   if (name === "notifications") renderNotifs();
+  if (name === "admin") renderAdmin();
   if (name === "plan") renderPlanTab();
   if (name === "savings") renderSavings();
   if (name === "settings") { renderSettings(); showSub(""); }
@@ -1934,11 +1965,12 @@ const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 // сайт: передаём серверу, когда и что прислать; сервер сам отправит пуш, даже если сайт закрыт
 async function scheduleWebPush() {
-  if (!webPushOK() || auth.temp || Notification.permission !== "granted") return;
+  if (!webPushOK() || auth.temp || auth.guest || Notification.permission !== "granted") return;
   const events = NOTIFY().push ? pushEvents().map(e => ({ at: e.when.getTime(), title: e.title, body: e.body })) : [];
   try { await request("POST", "api/push/schedule", { events }); } catch (e) {}
 }
 async function enableWebPush() {
+  if (auth && auth.guest && !NATIVE) { alert("Пуши на сайте приходят через сервер — нужен аккаунт. Создай его в «Профиле»."); return false; }
   if (!webPushOK()) { alert(isIOS ? "На айфоне пуши работают, если открыть сайт с экрана «Домой»: Safari → «Поделиться» → «На экран Домой» (iOS 16.4+)." : "Этот браузер не умеет пуши."); return false; }
   if (isIOS && !standalone()) { alert("На айфоне сначала добавь сайт на экран «Домой»: Safari → «Поделиться» → «На экран Домой», потом открой его оттуда и включи пуши."); return false; }
   const perm = await Notification.requestPermission();
@@ -2033,7 +2065,9 @@ function copyText(t, btn) {
   navigator.clipboard.writeText(t).then(done).catch(() => { const x = el("textarea", { value: t }); document.body.append(x); x.select(); document.execCommand("copy"); x.remove(); done(); });
 }
 async function renderSiri() {
-  const box = document.getElementById("siriBox"); box.innerHTML = "<div class='muted'>Загрузка…</div>";
+  const box = document.getElementById("siriBox");
+  if (auth.guest) { box.innerHTML = ""; box.append(el("div", { class: "muted", textContent: "Команды Siri работают через сервер, поэтому нужен аккаунт. Создать его можно в «Профиле» — данные гостя перенесутся." })); return; }
+  box.innerHTML = "<div class='muted'>Загрузка…</div>";
   await loadSiriKey();
   box.innerHTML = "";
   box.append(el("div", { class: "muted", textContent: "Команды работают через интернет, приложение открывать не нужно. Нужен личный ключ — никому его не показывай: по нему можно смотреть итог и добавлять смены." }));
@@ -2332,6 +2366,7 @@ function merge(local, remote) {
   return { merged: out, fromServer };
 }
 async function request(method, url, body, withAuth) {
+  if (auth && auth.guest && withAuth !== false) return { status: 0, json: {} };
   if (method === "DELETE" && !body) body = undefined;
   const headers = { "Content-Type": "application/json" };
   if (withAuth !== false && auth) headers.Authorization = "Bearer " + auth.token;
@@ -2341,6 +2376,7 @@ async function request(method, url, body, withAuth) {
 }
 async function doSync() {
   if (!auth) return;
+  if (auth.guest) { setStatus("только на этом устройстве"); return; }
   if (syncing) { syncAgain = true; return; }
   syncing = true; setStatus("синхронизация…");
   try {
@@ -2416,12 +2452,135 @@ document.getElementById("authGo").onclick = async () => {
   err.textContent = "";
   document.getElementById("authPass").value = document.getElementById("authPass2").value = "";
   auth = { token: r.json.token, login: r.json.login, temp };
+  if (r.json.mustChange) pendingTempPass = password;
   (temp ? sessionStorage : localStorage).setItem(AUTH_KEY, JSON.stringify(auth));
   loadLocal();
+  if (guestData) {
+    // переносим данные гостя в аккаунт (по каждой неделе и долгам берётся более свежая версия)
+    data = authMode === "reg" ? guestData : merge(guestData, data).merged;
+    if (authMode === "reg") { data.debts.updatedAt = Date.now(); for (const w of Object.values(data.weeks)) w.updatedAt = w.updatedAt || Date.now(); }
+    store();
+    try { localStorage.removeItem("salary-data:гость"); localStorage.removeItem("salary-lock:гость"); } catch (e) {}
+    guestData = null; document.getElementById("guestUpBox").hidden = true; document.getElementById("guestBtn").hidden = false;
+  }
   if (!temp) adoptLegacyLocal();
   if (r.json.migrated) alert("Старые данные перенесены в аккаунт");
   openApp();
 };
+// ---------- гость ----------
+let guestData = null;
+document.getElementById("guestBtn").onclick = () => {
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" });
+  const close = () => closeDialog(shade, sh);
+  sh.append(el("div", { class: "dtitle", textContent: "Вход без аккаунта" }),
+    el("div", { class: "stack", style: "padding:0 12px" },
+      el("div", { textContent: "Данные будут храниться только на этом устройстве." }),
+      el("div", { class: "warnbox", textContent: "Ничего не сохранится, если удалить приложение, очистить данные браузера, сменить или потерять телефон. Синхронизации между устройствами, восстановления пароля и Siri не будет." }),
+      el("div", { class: "muted", textContent: "Аккаунт можно создать позже в «Профиле» — всё внесённое перенесётся." }),
+      el("button", { textContent: "Понятно, войти как гость", onclick: () => {
+        close(); auth = { guest: true, login: "гость" };
+        localStorage.setItem(AUTH_KEY, JSON.stringify(auth)); loadLocal(); openApp();
+      } }),
+      el("button", { class: "text", textContent: "Отмена", onclick: close })));
+  shade.onclick = close;
+  document.body.append(shade, sh);
+};
+// гость → аккаунт: показываем экран входа, данные гостя держим в памяти
+document.getElementById("guestUpgrade").onclick = () => {
+  guestData = JSON.parse(JSON.stringify(data));
+  setAuthMode("reg"); document.getElementById("authTemp").checked = false;
+  document.getElementById("guestUpBox").hidden = false; document.getElementById("guestBtn").hidden = true;
+  showView("authView");
+};
+document.getElementById("guestBack").onclick = () => {
+  guestData = null; document.getElementById("guestUpBox").hidden = true; document.getElementById("guestBtn").hidden = false;
+  showView("appView");
+};
+// ---------- забыли пароль ----------
+document.getElementById("forgotBtn").onclick = () => {
+  const b = document.getElementById("forgotBox"); b.hidden = !b.hidden;
+  document.getElementById("fgLogin").value = document.getElementById("authLogin").value;
+};
+document.getElementById("fgSend").onclick = async () => {
+  const err = document.getElementById("fgErr");
+  const body = { login: document.getElementById("fgLogin").value.trim(), contact: document.getElementById("fgContact").value.trim(), note: document.getElementById("fgNote").value.trim() };
+  if (!body.login || !body.contact) { err.textContent = "Укажи логин и как с тобой связаться"; return; }
+  err.textContent = "…";
+  let r; try { r = await request("POST", "api/reset-request", body, false); } catch (e) { err.textContent = "Нет связи с сервером"; return; }
+  if (r.status !== 200) { err.textContent = r.json.error || "Ошибка"; return; }
+  err.textContent = ""; document.getElementById("forgotBox").hidden = true;
+  document.getElementById("fgContact").value = document.getElementById("fgNote").value = "";
+  alert("Запрос отправлен. Администратор свяжется с тобой и пришлёт временный пароль.");
+};
+
+// ---------- админ и временный пароль ----------
+let isAdmin = false, pendingTempPass = "";
+async function checkMe() {
+  let r; try { r = await request("GET", "api/me"); } catch (e) { return; }
+  if (r.status !== 200) return;
+  isAdmin = !!r.json.admin;
+  document.getElementById("adminItem").hidden = !isAdmin;
+  if (isAdmin) updateAdminBadge();
+  if (r.json.mustChange) forceNewPassword();
+}
+// вошёл по временному паролю — сразу придумать новый (окно не закрывается)
+function forceNewPassword() {
+  if (document.getElementById("fnp")) return;
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet", id: "fnp" });
+  const old = el("input", { type: "password", value: pendingTempPass }), n1 = el("input", { type: "password", autocomplete: "new-password" }), n2 = el("input", { type: "password", autocomplete: "new-password" });
+  const err = el("div", { class: "err" });
+  sh.append(el("div", { class: "dtitle", textContent: "Придумай новый пароль" }),
+    el("div", { class: "stack", style: "padding:0 12px" },
+      el("div", { class: "muted", textContent: "Ты вошёл по временному паролю. Задай свой — временный перестанет работать." }),
+      ...(pendingTempPass ? [] : [field("Временный пароль", addEye(old))]),
+      field("Новый пароль", addEye(n1)), field("Новый ещё раз", addEye(n2)), err,
+      el("button", { textContent: "Сохранить", onclick: async () => {
+        if (n1.value.length < 6) { err.textContent = "Пароль минимум 6 символов"; return; }
+        if (n1.value !== n2.value) { err.textContent = "Пароли не совпадают"; return; }
+        const r = await request("POST", "api/password", { old: old.value, new: n1.value });
+        if (r.status !== 200) { err.textContent = r.json.error || "Ошибка"; return; }
+        pendingTempPass = ""; closeDialog(shade, sh); alert("Пароль изменён");
+      } })));
+  document.body.append(shade, sh);
+}
+async function updateAdminBadge() {
+  let r; try { r = await request("GET", "api/admin/requests"); } catch (e) { return; }
+  const cnt = r.status === 200 ? r.json.requests.filter(x => x.status === "new").length : 0;
+  const b = document.getElementById("adminBadge"); b.hidden = !cnt; b.textContent = cnt;
+  return r.status === 200 ? r.json.requests : [];
+}
+function showTempPass(login, pass) {
+  actionSheet("Временный пароль для «" + login + "»: " + pass, [
+    ["Скопировать сообщение для человека", () => copyText("Твой временный пароль в «Зарплате»: " + pass + "\nЛогин: " + login + "\nПосле входа приложение попросит придумать новый.")],
+    ["Скопировать только пароль", () => copyText(pass)]]);
+}
+async function adminReset(login) {
+  if (!login || !confirm("Сбросить пароль «" + login + "»? Он выйдет на всех устройствах.")) return;
+  const r = await request("POST", "api/admin/reset", { login });
+  if (r.status !== 200) { alert(r.json.error || "Ошибка"); return; }
+  showTempPass(r.json.login, r.json.password); renderAdmin();
+}
+async function renderAdmin() {
+  const box = document.getElementById("admList"); box.innerHTML = "<div class='muted'>Загрузка…</div>";
+  const list = await updateAdminBadge() || [];
+  box.innerHTML = "";
+  if (!list.length) box.innerHTML = "<div class='muted'>Запросов нет</div>";
+  const st = { new: ["новый", "warn"], done: ["пароль сброшен", "done"], closed: ["закрыт", "muted"] };
+  for (const q of list.sort((a, b) => (a.status === "new" ? 0 : 1) - (b.status === "new" ? 0 : 1) || b.created - a.created)) {
+    const d = new Date(q.created);
+    box.append(el("div", { class: "item" },
+      el("div", { class: "row" }, el("b", { textContent: q.login + (q.exists ? "" : " (нет такого логина)") }), el("span", { class: st[q.status][1], style: "font-size:13px", textContent: st[q.status][0] })),
+      el("div", { class: "selectable", textContent: "Связь: " + q.contact }),
+      q.note ? el("div", { class: "muted", textContent: q.note }) : null,
+      el("div", { class: "muted", textContent: d.toLocaleDateString("ru-RU") + " " + d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) }),
+      q.status === "new" ? el("div", { class: "actions", style: "margin-top:8px" },
+        q.exists ? el("button", { class: "small", textContent: "Сбросить пароль", onclick: () => adminReset(q.login) }) : null,
+        el("button", { class: "ghost small", textContent: "Закрыть", onclick: async () => { await request("POST", "api/admin/close", { id: q.id }); renderAdmin(); } })) : null));
+  }
+}
+document.getElementById("admReset").onclick = () => adminReset(document.getElementById("admLogin").value.trim());
+document.getElementById("admRefresh").onclick = renderAdmin;
+
 // старые данные с этого устройства (до аккаунтов) добавляем в аккаунт и удаляем
 function adoptLegacyLocal() {
   try {
@@ -2442,7 +2601,10 @@ async function logout(skipServer) {
   auth = null; data = { weeks: {}, debts: emptyDebts() };
   setAuthMode("login"); showView("authView");
 }
-document.getElementById("logoutBtn").onclick = () => { if (confirm("Выйти из аккаунта? Данные на этом устройстве удалятся, на сервере останутся.")) logout(); };
+document.getElementById("logoutBtn").onclick = () => {
+  if (auth.guest) { if (confirm("Выйти из гостевого режима? ВСЕ данные удалятся без возможности восстановления. Чтобы их сохранить, сначала создай аккаунт.")) logout(); return; }
+  if (confirm("Выйти из аккаунта? Данные на этом устройстве удалятся, на сервере останутся.")) logout();
+};
 
 // смена пароля
 document.getElementById("passBtn").onclick = () => {
@@ -2569,7 +2731,10 @@ function renderAccount() {
   if (!auth) return;
   document.getElementById("drawerLogin").textContent = auth.login;
   document.getElementById("drawerAva").textContent = (auth.login[0] || "?").toUpperCase();
-  document.getElementById("accLogin").textContent = auth.login + (auth.temp ? " (чужое устройство)" : "");
+  document.getElementById("accLogin").textContent = auth.guest ? "Гость" : auth.login + (auth.temp ? " (чужое устройство)" : "");
+  document.getElementById("drawerLogin").textContent = auth.guest ? "Гость" : auth.login;
+  document.getElementById("guestNote").hidden = !auth.guest;
+  for (const id of ["syncNow", "passBtn"]) document.getElementById(id).hidden = !!auth.guest;
   renderCurrencyPickers();
   document.getElementById("accSecurity").hidden = auth.temp;
   const c = lockCfg(), pinOn = !!c.hash, faceOn = !!c.cred;
@@ -2607,10 +2772,10 @@ function openApp(unlocked) {
   prune(); store();
   document.body.classList.add("app");
   renderNav(); showSection(section); render(); renderDebts(); renderAccount(); updateBadge();
-  doSync().finally(splashDone); setTimeout(splashDone, 5000); schedulePushLater();
+  doSync().finally(splashDone); setTimeout(splashDone, 5000); schedulePushLater(); checkMe();
 }
 try { auth = JSON.parse(sessionStorage.getItem(AUTH_KEY) || localStorage.getItem(AUTH_KEY) || "null"); } catch (e) { auth = null; }
-if (auth && auth.token) { loadLocal(); openApp(); } else { auth = null; setAuthMode("login"); showView("authView"); }
+if (auth && (auth.token || auth.guest)) { loadLocal(); openApp(); } else { auth = null; setAuthMode("login"); showView("authView"); }
 if (!NATIVE && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 // заставка: даём анимации доиграть (~1.5 с от запуска), потом плавно убираем
 // заставка: крутится, пока грузится; потом монетки (≈1,2 с) и плавно исчезает

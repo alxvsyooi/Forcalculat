@@ -106,6 +106,18 @@ function readBody(req, cb) {
   req.on("data", c => { body += c; if (body.length > 2e6) req.destroy(); });
   req.on("end", () => { let j = null; try { j = JSON.parse(body || "{}"); } catch (e) {} cb(j); });
 }
+// ================= сброс пароля через админа =================
+// Админы — логины из переменной ADMIN_LOGINS (через запятую). Запросы «забыл пароль» лежат в requests.json.
+const ADMINS = String(process.env.ADMIN_LOGINS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+const isAdmin = login => ADMINS.includes(String(login || "").toLowerCase());
+const REQ_FILE = path.join(DATA_DIR, "requests.json");
+let resetReqs = readJSON(REQ_FILE, []);
+function tempPassword() { const a = "abcdefghjkmnpqrstuvwxyz23456789"; let p = ""; for (const b of crypto.randomBytes(10)) p += a[b % a.length]; return p; }
+function dropSessions(login, exceptKey) {
+  for (const [k, x] of Object.entries(sessions)) if (x.login === login && k !== exceptKey) delete sessions[k];
+  writeJSON(SESSIONS_FILE, sessions);
+}
+
 const LOGIN_RE = /^[A-Za-z0-9_.\-А-Яа-яЁё]{3,32}$/;
 
 // ================= расчёт для Siri (повторяет логику приложения) =================
@@ -265,7 +277,20 @@ function api(req, res, url) {
     const acc = accounts[key];
     if (!acc || !checkPassword(acc, String(b.password || ""))) return send(res, 401, { error: "Неверный логин или пароль" });
     attempts.delete("login:" + key);
-    send(res, 200, { token: newSession(key, !!b.temp), login: acc.login });
+    send(res, 200, { token: newSession(key, !!b.temp), login: acc.login, admin: isAdmin(key), mustChange: !!acc.mustChange });
+  });
+
+  // «Забыли пароль?»: запрос админу; ответ одинаковый, есть такой логин или нет
+  if (url === "/api/reset-request" && req.method === "POST") return readBody(req, b => {
+    if (!b) return send(res, 400, { error: "Плохой запрос" });
+    if (tooMany("rr:" + ip, 5, 60)) return send(res, 429, { error: "Слишком много запросов, попробуй позже" });
+    const login = String(b.login || "").trim().slice(0, 32), contact = String(b.contact || "").trim().slice(0, 100);
+    if (!login || !contact) return send(res, 400, { error: "Укажи логин и как с тобой связаться" });
+    resetReqs.push({ id: crypto.randomBytes(6).toString("hex"), login, exists: !!accounts[login.toLowerCase()], contact,
+      note: String(b.note || "").trim().slice(0, 300), created: Date.now(), status: "new" });
+    if (resetReqs.length > 500) resetReqs = resetReqs.slice(-500);
+    writeJSON(REQ_FILE, resetReqs);
+    send(res, 200, { ok: true });
   });
 
   if (url.startsWith("/api/v1/")) return siri(req, res, url);
@@ -273,6 +298,29 @@ function api(req, res, url) {
 
   const s = sessionOf(req);
   if (!s) return send(res, 401, { error: "Нужно войти" });
+
+  if (url === "/api/me") return send(res, 200, { login: accounts[s.login].login, admin: isAdmin(s.login), mustChange: !!accounts[s.login].mustChange });
+
+  // админка: запросы на сброс пароля
+  if (url.startsWith("/api/admin/")) {
+    if (!isAdmin(s.login)) return send(res, 403, { error: "Только для админа" });
+    if (url === "/api/admin/requests") return send(res, 200, { requests: resetReqs.slice().reverse() });
+    if (url === "/api/admin/reset" && req.method === "POST") return readBody(req, b => {
+      const key = String((b && b.login) || "").trim().toLowerCase(), acc = accounts[key];
+      if (!acc) return send(res, 404, { error: "Нет такого логина" });
+      const pass = tempPassword();
+      acc.salt = crypto.randomBytes(16).toString("hex"); acc.hash = hashPassword(pass, acc.salt); acc.mustChange = true;
+      writeJSON(USERS_FILE, accounts); dropSessions(key);
+      for (const r of resetReqs) if (r.login.toLowerCase() === key && r.status === "new") { r.status = "done"; r.doneAt = Date.now(); }
+      writeJSON(REQ_FILE, resetReqs);
+      send(res, 200, { login: acc.login, password: pass });
+    });
+    if (url === "/api/admin/close" && req.method === "POST") return readBody(req, b => {
+      const r = resetReqs.find(x => x.id === (b && b.id)); if (r) { r.status = "closed"; writeJSON(REQ_FILE, resetReqs); }
+      send(res, 200, { ok: true });
+    });
+    return send(res, 404, { error: "Не найдено" });
+  }
 
   // ключ для Siri: получить (GET), создать новый (POST), удалить (DELETE)
   if (url === "/api/apikey") {
@@ -307,7 +355,7 @@ function api(req, res, url) {
     const acc = accounts[s.login];
     if (!b || !checkPassword(acc, String(b.old || ""))) return send(res, 401, { error: "Старый пароль неверный" });
     if (String(b.new || "").length < 6) return send(res, 400, { error: "Пароль минимум 6 символов" });
-    acc.salt = crypto.randomBytes(16).toString("hex"); acc.hash = hashPassword(String(b.new), acc.salt);
+    acc.salt = crypto.randomBytes(16).toString("hex"); acc.hash = hashPassword(String(b.new), acc.salt); delete acc.mustChange;
     writeJSON(USERS_FILE, accounts);
     // выходим на всех других устройствах
     for (const [k, x] of Object.entries(sessions)) if (x.login === s.login && k !== s.key) delete sessions[k];
