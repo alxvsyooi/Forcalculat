@@ -14,19 +14,21 @@
   small { color:var(--muted); display:block; margin-bottom:16px; }
   button { font:inherit; font-weight:500; border:none; border-radius:20px; min-height:40px; padding:0 20px; width:100%; background:var(--accent); color:var(--on-accent); margin-top:8px; }
   button.ghost { background:transparent; color:var(--accent); border:1px solid var(--border); }
-  /* пока грузится — кружок и «Loading»; монетки проигрываются уже в приложении */
-  #loading { display:flex; flex-direction:column; align-items:center; gap:20px; }
+  /* загрузка — точная копия заставки приложения (кружок + LOADING…), чтобы переход был незаметным */
+  #loading { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; background:var(--bg); }
   #loading[hidden] { display:none; }
   .spinner { width:48px; height:48px; animation:spin 1.4s linear infinite; }
-  .spinner circle { fill:none; stroke:var(--accent); stroke-width:4; stroke-linecap:round; stroke-dasharray:1 150; animation:dash 1.4s ease-in-out infinite; }
+  .spinner circle { fill:none; stroke:var(--accent); stroke-width:4; stroke-linecap:round; stroke-dasharray:1 150; stroke-dashoffset:0; animation:dash 1.4s ease-in-out infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
   @keyframes dash { 0% { stroke-dasharray:1 150; stroke-dashoffset:0; } 50% { stroke-dasharray:90 150; stroke-dashoffset:-35; } 100% { stroke-dasharray:90 150; stroke-dashoffset:-124; } }
-  .lt { font-size:15px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); }
+  .lt { font-size:15px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); line-height:1.4; }
+  .lt::after { content:""; animation:ell 1.2s steps(4) infinite; display:inline-block; width:1.2em; text-align:left; }
+  @keyframes ell { 0% { content:""; } 25% { content:"."; } 50% { content:".."; } 75% { content:"..."; } }
   body { -webkit-user-select:none; user-select:none; }
 </style>
 </head>
 <body>
-<div id="loading"><svg class="spinner" viewBox="0 0 50 50"><circle cx="25" cy="25" r="20"/></svg><div class="lt">Loading…</div></div>
+<div id="loading"><svg class="spinner" viewBox="0 0 50 50"><circle cx="25" cy="25" r="20"/></svg><div class="lt">Loading</div></div>
 <div class="card" id="offline" hidden>
   <p>У вас нет интернета, открыть оффлайн?</p>
   <small>*Все сохранения синхронизируются только после подключения к интернету</small>
