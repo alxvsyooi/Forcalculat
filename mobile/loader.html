@@ -5,19 +5,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Зарплата</title>
 <style>
-  :root { --bg:#f4f5f7; --card:#fff; --text:#1c1e21; --muted:#6b7280; --accent:#1f6feb; --border:#e2e4e8; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#111317; --card:#1c1f25; --text:#e8eaed; --muted:#9aa0a6; --accent:#4c8dff; --border:#2d313a; } }
-  body { margin:0; font-family:-apple-system,system-ui,Roboto,sans-serif; background:var(--bg); color:var(--text);
+  :root { --bg:#F8F9FF; --card:#F2F3FA; --text:#191C20; --muted:#44474E; --accent:#0B57D0; --accent-c:#D3E3FD; --on-accent:#fff; --border:#C4C6D0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111318; --card:#191C20; --text:#E2E2E9; --muted:#C4C6D0; --accent:#A8C7FA; --accent-c:#0842A0; --on-accent:#062E6F; --border:#44474F; } }
+  body { margin:0; font-family:Roboto,-apple-system,system-ui,sans-serif; background:var(--bg); color:var(--text);
          min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; box-sizing:border-box; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; max-width:340px; width:100%; text-align:center; }
+  .card { background:var(--card); border-radius:28px; padding:24px; max-width:340px; width:100%; text-align:center; }
   p { font-size:17px; margin:0 0 8px; }
   small { color:var(--muted); display:block; margin-bottom:16px; }
-  button { font:inherit; border:none; border-radius:8px; padding:12px; width:100%; background:var(--accent); color:#fff; margin-top:8px; }
+  button { font:inherit; font-weight:500; border:none; border-radius:20px; min-height:40px; padding:0 20px; width:100%; background:var(--accent); color:var(--on-accent); margin-top:8px; }
   button.ghost { background:transparent; color:var(--accent); border:1px solid var(--border); }
+  /* анимация: монетки падают в стопку */
+  #loading { display:flex; flex-direction:column; align-items:center; gap:22px; }
+  #loading[hidden] { display:none; }
+  .coins { position:relative; width:84px; height:96px; }
+  .coin { position:absolute; left:12px; width:60px; height:20px; border-radius:50%; background:var(--accent); box-shadow:inset 0 -4px 0 rgba(0,0,0,.25);
+          opacity:0; animation:drop .55s cubic-bezier(.3,1.4,.6,1) forwards; }
+  .coin:nth-child(1) { bottom:0; animation-delay:.05s; }
+  .coin:nth-child(2) { bottom:16px; animation-delay:.3s; background:var(--accent-c); }
+  .coin:nth-child(3) { bottom:32px; animation-delay:.55s; }
+  .coin:nth-child(4) { bottom:48px; animation-delay:.8s; background:var(--accent-c); }
+  @keyframes drop { 0% { transform:translateY(-120px) scaleX(.85); opacity:0; } 60% { opacity:1; } 100% { transform:none; opacity:1; } }
+  .title { font-size:24px; letter-spacing:.5px; opacity:0; animation:fadeup .5s ease 1.1s forwards; }
+  .dots { display:flex; gap:6px; opacity:0; animation:fadeup .4s ease 1.3s forwards; }
+  .dots i { width:8px; height:8px; border-radius:50%; background:var(--accent); animation:pulse 1s ease-in-out infinite; }
+  .dots i:nth-child(2) { animation-delay:.15s; } .dots i:nth-child(3) { animation-delay:.3s; }
+  @keyframes fadeup { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  @keyframes pulse { 0%,100% { transform:scale(.6); opacity:.4; } 50% { transform:scale(1); opacity:1; } }
 </style>
 </head>
 <body>
-<div class="card" id="loading"><p>Загрузка…</p></div>
+<div id="loading"><div class="coins"><span class="coin"></span><span class="coin"></span><span class="coin"></span><span class="coin"></span></div>
+  <div class="title">Зарплата</div><div class="dots"><i></i><i></i><i></i></div></div>
 <div class="card" id="offline" hidden>
   <p>У вас нет интернета, открыть оффлайн?</p>
   <small>*Все сохранения синхронизируются только после подключения к интернету</small>
@@ -31,7 +49,9 @@
   var SITE = "https://zarplata-production-0275.up.railway.app/index.html";
   var KEY = "app-html";
 
+  var started = Date.now();
   function show(html) { document.open(); document.write(html); document.close(); }
+  function showSoon(html) { setTimeout(function () { show(html); }, Math.max(0, 1400 - (Date.now() - started))); }
 
   function load() {
     document.getElementById("loading").hidden = false;
@@ -44,7 +64,7 @@
         clearTimeout(timer);
         if (html.indexOf("<script>") < 0) throw new Error("bad page");
         try { localStorage.setItem(KEY, html); } catch (e) {}
-        show(html);
+        showSoon(html);
       })
       .catch(function () {
         clearTimeout(timer);
