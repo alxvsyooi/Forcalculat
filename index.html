@@ -395,7 +395,8 @@
   </div>
   <div class="card">
     <h2>Операции</h2>
-    <div class="actions"><button class="tonal small" id="expFromWeek">+ Трата</button><button class="ghost small" id="payFromWeek">Отдать долг</button></div>
+    <div class="actions"><button class="tonal small" id="expFromWeek">+ Трата</button><button class="ghost small" id="payFromWeek">Отдать долг</button><button class="ghost small" id="bankImport">Выписка Kaspi</button></div>
+    <input type="file" id="bankFile" accept="application/pdf,.pdf" hidden>
     <div id="payFromWeekForm"></div>
     <div id="spend" style="margin-top:6px"></div>
   </div>
@@ -1391,8 +1392,8 @@ const SPECIAL = { reserve: ["Еда и дорога (резерв)", "🍽", "#E
 // ---------- распознавание категории по названию траты ----------
 // 1) что человек сам выбирал раньше для такого же названия; 2) ключевые слова; иначе — «не распознано»
 const CAT_WORDS = {
-  food: ["продукт", "магнум", "magnum", "small", "смолл", "galmart", "галмарт", "анвар", "супермаркет", "маркет", "market", "гипермаркет", "кафе", "cafe", "ресторан", "кофе", "coffee", "кофейн", "бургер", "burger", "пицц", "pizza", "шаурм", "донер", "столов", "обед", "ужин", "завтрак", "еда", "glovo", "wolt", "хлеб", "пекарн", "мясо", "базар", "kfc", "макдон", "starbucks", "фастфуд"],
-  transport: ["такси", "taxi", "yandex go", "яндекс go", "uber", "indrive", "индрайв", "автобус", "onay", "онай", "азс", "бензин", "заправк", "qazaq oil", "helios", "sinooil", "гелиос", "парковк", "parking", "метро", "проезд", "дорога", "автомойк", "шиномонтаж"],
+  food: ["продукт", "магнум", "magnum", "small", "смолл", "galmart", "галмарт", "анвар", "супермаркет", "маркет", "market", "гипермаркет", "кафе", "cafe", "ресторан", "кофе", "coffee", "кофейн", "бургер", "burger", "пицц", "pizza", "шаурм", "донер", "столов", "обед", "ужин", "завтрак", "еда", "glovo", "wolt", "yandex eda", "яндекс еда", "хлеб", "пекарн", "мясо", "базар", "kfc", "макдон", "starbucks", "фастфуд"],
+  transport: ["такси", "taxi", "yandex go", "яндекс go", "uber", "indrive", "индрайв", "автобус", "onay", "онай", "азс", "бензин", "заправк", "qazaq oil", "helios", "sinooil", "гелиос", "парковк", "parking", "метро", "проезд", "avtobys", "автобыс", "дорога", "автомойк", "шиномонтаж"],
   home: ["аренд", "квартир", "коммунал", "кск", "жкх", "осви", "мебел", "ремонт квартир", "хозтовар"],
   phone: ["связь", "beeline", "билайн", "kcell", "tele2", "теле2", "activ", "altel", "алтел", "казахтелеком", "kazakhtelecom", "интернет", "мобильн"],
   shop: ["wildberries", "вайлдберриз", "ozon", "озон", "kaspi магазин", "одежд", "обув", "lc waikiki", "technodom", "технодом", "sulpak", "сулпак", "mechta", "мечта", "dns", "zara", "детский мир", "косметик"],
@@ -1709,7 +1710,7 @@ function renderExpenses(S) {
     el("span", { class: "tx" }, el("b", { textContent: "Помогите распознать " + (unk.length === 1 ? "трату" : "траты (" + unk.length + ")") }),
       el("span", { textContent: "Не поняли, что это за покупка. Укажешь один раз — дальше будем узнавать сами" })),
     el("span", { class: "ch", textContent: "›" })));
-  for (const l of S.expenses) row(l.cat || "other", l.title || "Трата", catName(l.cat) + (l.done ? "" : " · план"), l.amount, () => actionSheet(l.title || "Трата", [
+  for (const l of S.expenses) row(l.cat || "other", l.title || "Трата", catName(l.cat) + (l.date ? " · " + dm(l.date) : "") + (l.done ? "" : " · план"), l.amount, () => actionSheet(l.title || "Трата", [
     ...(l.cat === "unknown" ? [["Указать категорию", () => recognizeLine(l)]] : [["Сменить категорию", () => recognizeLine(l)]]),
     [l.done ? "Ещё не потрачено" : "Потрачено", () => { l.done = !l.done; saveDebts(); render(); }],
     ["Удалить", () => { const w = planWeekEdit(payDate(week)); w.lines = w.lines.filter(y => y !== l); saveDebts(); render(); renderDebts(); }, "minus"]]), !l.done);
@@ -1746,6 +1747,107 @@ function expenseForm(box, P, after, done) {
         saveDebts(); box.innerHTML = ""; after();
       } }),
       el("button", { class: "ghost", textContent: "Отмена", onclick: () => box.innerHTML = "" }))));
+}
+
+// ---------- выписка Kaspi Gold (PDF на русском, казахском или английском) ----------
+// Файл разбирается прямо на телефоне, на сервер выписка не отправляется.
+const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+let pdfjsLoading = null;
+function loadPdfjs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return pdfjsLoading || (pdfjsLoading = new Promise((ok, fail) => {
+    const sc = document.createElement("script"); sc.src = PDFJS + "pdf.min.js";
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js"; ok(window.pdfjsLib); };
+    sc.onerror = () => { pdfjsLoading = null; fail(new Error("Не удалось загрузить модуль чтения PDF. Проверь интернет.")); };
+    document.head.append(sc);
+  }));
+}
+// PDF → страницы → строки → куски текста слева направо
+async function pdfLines(buf) {
+  const lib = await loadPdfjs(), doc = await lib.getDocument({ data: buf }).promise, pages = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const tc = await (await doc.getPage(i)).getTextContent(), rows = [];
+    for (const it of tc.items) { if (!it.str.trim()) continue; const y = it.transform[5]; let r = rows.find(r => Math.abs(r.y - y) <= 2); if (!r) rows.push(r = { y, its: [] }); r.its.push(it); }
+    pages.push(rows.sort((a, b) => b.y - a.y).map(r => r.its.sort((a, b) => a.transform[4] - b.transform[4]).map(t => t.str.trim())));
+  }
+  return pages;
+}
+const KASPI_TYPES = [
+  ["own", /^(Перевод на свой|Поступление со|Transfer to your|Receipt from your|Өз шотыңыз)/i],
+  ["purchase", /^(Покупка|Purchases?|Зат сатып алу)/i],
+  ["transfer", /^(Перевод|Transfers?|Аударым)/i],
+  ["topup", /^(Пополнение|Replenishment|Толықтыру)/i],
+  ["cash", /^(Снятие|Withdrawals?|Ақша алу)/i],
+  ["misc", /^(Разное|Others?|Əртүрлі|Әртүрлі)/i],
+];
+function kaspiParse(pages) {
+  const ops = []; let kaspi = false;
+  for (const lines of pages) for (const parts of lines) {
+    if (/Kaspi/i.test(parts.join(" "))) kaspi = true;
+    const m = /^(\d\d)\.(\d\d)\.(\d\d)$/.exec(parts[0] || ""), a = /^([+-])\s*([\d\s]+,\d\d)\s*₸$/.exec((parts[1] || "").trim());
+    if (!m || !a || parts.length < 3) continue;
+    const opText = parts[2].trim();
+    ops.push({ date: "20" + m[3] + "-" + m[2] + "-" + m[1], sign: a[1], amount: Number(a[2].replace(/\s/g, "").replace(",", ".")),
+      type: (KASPI_TYPES.find(([, re]) => re.test(opText)) || ["other"])[0], details: parts.slice(3).join(" ").trim() });
+  }
+  // ключ операции не зависит от языка выписки: дата, знак, сумма, вид и номер среди одинаковых
+  const seen = {};
+  for (const o of ops) { const k = [o.date, o.sign, o.amount, o.type].join("|"); seen[k] = (seen[k] || 0) + 1; o.key = "kaspi|" + k + "|" + seen[k]; }
+  // возвраты (покупка со знаком «+») убирают такую же покупку
+  for (const r of ops.filter(o => o.type === "purchase" && o.sign === "+")) {
+    const p = ops.find(o => o.type === "purchase" && o.sign === "-" && !o.refunded && o.amount === r.amount && o.details === r.details && o.date <= r.date);
+    if (p) p.refunded = true;
+  }
+  return { kaspi, ops };
+}
+function plural(n, one, few, many) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? few : many; }
+// трата с даты d попадает в период, в который входит эта дата (как и трата, добавленная вручную)
+function payForDate(d) { const k = periodStart(d); return { k, P: payDate(k) }; }
+function importedKeys() { const s = new Set(); for (const w of Object.values(PL().weeks || {})) for (const l of w.lines || []) if (l.bank) s.add(l.bank); return s; }
+document.getElementById("bankImport").onclick = () => document.getElementById("bankFile").click();
+document.getElementById("bankFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let res;
+  try { res = kaspiParse(await pdfLines(new Uint8Array(await f.arrayBuffer()))); }
+  catch (err) { alert(err.message && err.message.includes("PDF") ? err.message : "Не получилось прочитать файл. Нужна выписка Kaspi Gold в PDF."); return; }
+  if (!res.kaspi || !res.ops.length) { alert("Не нашли операций. Пока понимаем только выписку Kaspi Gold в PDF (Kaspi → Kaspi Gold → Выписка) на русском, казахском или английском."); return; }
+  bankImportDialog(res.ops);
+};
+function bankImportDialog(all) {
+  const from = oldestKept(), to = today(), have = importedKeys();
+  const inRange = all.filter(o => o.sign === "-" && !o.refunded && ["purchase", "transfer", "cash", "misc"].includes(o.type) && payForDate(o.date).k >= from && o.date <= to);
+  const fresh = inRange.filter(o => !have.has(o.key)), dup = inRange.length - fresh.length;
+  const groups = [["purchase", "Покупки", true], ["misc", "Разное (комиссии банка и т. п.)", true], ["transfer", "Переводы людям", false], ["cash", "Снятие наличных", false]];
+  const on = Object.fromEntries(groups.map(([k, , d]) => [k, d]));
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" }), close = () => closeDialog(shade, sh);
+  const btn = el("button", { style: "width:100%" });
+  const count = () => { const n = fresh.filter(o => on[o.type]).length; btn.textContent = n ? "Добавить " + n + " " + plural(n, "трату", "траты", "трат") : "Нечего добавлять"; btn.disabled = !n; };
+  const body = el("div", { class: "stack", style: "padding:0 12px" });
+  const dates = inRange.map(o => o.date).sort();
+  body.append(el("div", { class: "muted", textContent: dates.length ? "Операции с " + dm(dates[0]) + " по " + dm(dates[dates.length - 1]) + ". Берём только то, что попадает в историю приложения (текущий и 4 прошлых периода)." : "В выписке нет трат за период, который хранится в приложении (текущий и 4 прошлых)." }));
+  for (const [k, name] of groups) {
+    const list = fresh.filter(o => o.type === k); if (!list.length) continue;
+    const cb = el("input", { type: "checkbox", checked: on[k], onchange: () => { on[k] = cb.checked; count(); } });
+    body.append(el("label", { class: "check" }, cb, " " + name + ": " + list.length + " на " + money(list.reduce((s, o) => s + o.amount, 0), "KZT")));
+  }
+  if (dup) body.append(el("div", { class: "muted", textContent: "Уже добавлено раньше и пропущено: " + dup }));
+  body.append(el("div", { class: "muted", style: "font-size:13px", textContent: "Пополнения, возвраты и переводы между своими счетами не добавляются. Выписка разбирается на телефоне и никуда не отправляется." }));
+  btn.onclick = () => {
+    const pick = fresh.filter(o => on[o.type]); let unk = 0;
+    const kzt = a => BASE() === "KZT" ? a : Math.round(a * rateOf("KZT") * 100) / 100;
+    for (const o of pick) {
+      const title = o.type === "cash" ? "Снятие наличных" + (o.details ? " · " + o.details : "") : o.details || "Операция Kaspi";
+      const cat = o.type === "cash" ? "other" : guessCat(o.details) || "unknown";
+      if (cat === "unknown") unk++;
+      planWeekEdit(payForDate(o.date).P).lines.push({ id: uid(), kind: "expense", cat, title, amount: kzt(o.amount), done: true, date: o.date, bank: o.key });
+    }
+    saveDebts(); close(); render(); renderDebts();
+    alert("Добавлено: " + pick.length + "." + (unk ? " Не распознали " + unk + " — можно разметить в «Расходах», когда будет время." : ""));
+  };
+  count();
+  body.append(btn, el("button", { class: "text", textContent: "Отмена", onclick: close }));
+  sh.append(el("div", { class: "dtitle", textContent: "Выписка Kaspi Gold" }), body);
+  shade.onclick = close; document.body.append(shade, sh);
 }
 
 // ---------- разделы и меню ----------
