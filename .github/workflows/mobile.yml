@@ -27,6 +27,7 @@ jobs:
           node copy-www.js
           npx cap add android
           npx cap sync android
+          node add-widget-android.js
       - name: Сборка APK
         working-directory: mobile/android
         run: ./gradlew assembleDebug --no-daemon
@@ -51,6 +52,9 @@ jobs:
           node copy-www.js
           npx cap add ios
           npx cap sync ios
+          # виджет «Курсы валют» (xcodeproj обычно уже стоит вместе с CocoaPods)
+          gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj --no-document
+          ruby add-widget-ios.rb
           # текст запроса Face ID (без него приложение падает на iPhone с Face ID)
           /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string 'Вход в приложение по Face ID'" ios/App/App/Info.plist
       - name: Сборка (без подписи)
@@ -73,6 +77,8 @@ jobs:
   # Выкладываем файлы на страницу «Releases» — оттуда удобно качать с телефона
   release:
     needs: [android, ios]
+    # ручной запуск на другой ветке — только проверка сборки, релиз не трогаем
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

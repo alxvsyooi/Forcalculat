@@ -98,6 +98,11 @@
   .recog { display:flex; align-items:center; gap:12px; width:100%; text-align:left; background:var(--surface-c-high); color:var(--on-surface); border:1px dashed var(--outline); border-radius:16px; padding:10px 12px; margin-bottom:8px; }
   .recog .av { width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--surface-c-highest); flex:none; }
   .recog .tx { flex:1; display:flex; flex-direction:column; } .recog .tx span { font-size:13px; color:var(--on-surface-v); } .recog .ch { color:var(--on-surface-v); font-size:22px; }
+  .rates { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px; margin-top:10px; }
+  .rate { background:var(--surface-c-high); border-radius:14px; padding:10px 12px; display:flex; flex-direction:column; gap:2px; overflow:hidden; }
+  .rate .rc { font-size:13px; color:var(--on-surface-v); } .rate .rn b { font-size:20px; font-weight:500; display:inline-block; } .rate .rd { font-size:13px; }
+  .rv.jump { animation:rjump .7s cubic-bezier(.3,1.6,.5,1); } .rv.up { color:var(--ok); } .rv.down { color:var(--error); }
+  @keyframes rjump { 0% { transform:translateY(0) scale(1); } 35% { transform:translateY(-6px) scale(1.12); } 100% { transform:none; } }
   .warnbox { background:var(--error-c, rgba(200,60,60,.12)); color:var(--on-error-c, inherit); border-radius:12px; padding:12px; font-size:14px; line-height:1.4; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; }
   .line { display:flex; justify-content:space-between; gap:10px; padding:5px 0; }
@@ -415,6 +420,7 @@
     <div class="muted" id="debtTotalAlt"></div>
     <div class="bar"><div id="debtBar"></div></div>
     <div class="muted" id="debtPaid"></div>
+    <div id="debtRates"></div>
     <div class="grid" style="margin-top:10px">
       <div><label>Буду отдавать в неделю</label><input type="number" inputmode="numeric" id="fcWeekly" placeholder="пусто — по темпу"></div>
     </div>
@@ -1146,6 +1152,7 @@ function renderDebts() {
     if (p.currency && p.currency !== BASE() && left > 0) foreign[p.currency] = (foreign[p.currency] || 0) + left;
   }
   document.getElementById("debtTotal").textContent = money(leftKZT);
+  { const box = document.getElementById("debtRates"); box.innerHTML = ""; const cs = Object.keys(foreign); if (cs.length && autoRates() && liveRates) box.append(ratesStrip(cs)); }
   const alt = Object.keys(d.rates).filter(c => c !== BASE() && d.rates[c] > 0).map(c => "≈ " + money(leftKZT / d.rates[c], c));
   const fr = Object.entries(foreign).map(([c, v]) => money(v, c));
   document.getElementById("debtTotalAlt").textContent = alt.join(" · ") + (fr.length ? (alt.length ? " · " : "") + "в другой валюте: " + fr.join(", ") : "");
@@ -2363,21 +2370,89 @@ function changeBase(nc) {
 function renderCurrencyPickers() {
   for (const id of ["accCurrency", "moneyCurrency"]) { const b = document.getElementById(id); if (b) { b.innerHTML = ""; b.append(currencySelect(BASE(), v => changeBase(v))); } }
 }
+// валюты, для которых нужен курс: что встречается у точек и людей, плюс доллар
+function usedCurrencies() {
+  const used = new Set(["USD", ...Object.keys(D().rates)]);
+  for (const p of points()) used.add(cfgOf(p).currency);
+  for (const p of D().people) if (p.currency) used.add(p.currency);
+  used.delete(BASE()); used.delete(undefined); return [...used];
+}
 function renderRates() {
   renderCurrencyPickers();
   const box = document.getElementById("ratesBox"); box.innerHTML = "";
-  const rates = D().rates, base = BASE();
-  const used = new Set(["USD", ...Object.keys(rates)]);
-  for (const p of points()) used.add(cfgOf(p).currency);
-  for (const p of D().people) if (p.currency) used.add(p.currency);
-  used.delete(base);
-  const g = el("div", { class: "grid" });
-  for (const c of used) g.append(field("1 " + CUR[c] + " = … " + CUR[base], (() => {
-    const i = el("input", { type: "number", step: "0.0001", inputMode: "decimal", value: rates[c] || "" });
-    i.oninput = () => { if (+i.value > 0) { rates[c] = +i.value; saveDebts(); render(); renderDebts(); } };
-    return i; })()));
-  box.append(g);
+  const rates = D().rates, base = BASE(), auto = autoRates();
+  box.append(el("label", { class: "check", style: "justify-content:space-between" },
+    el("span", { textContent: "Обновлять автоматически (курс Нацбанка РК)" }),
+    el("input", { type: "checkbox", checked: auto, onchange: e => { SET().autoRates = e.target.checked; saveDebts(); if (e.target.checked) refreshRates(true); renderRates(); } })));
+  if (auto) {
+    box.append(liveRates ? ratesStrip(usedCurrencies()) : el("div", { class: "muted", textContent: "Загружаем курсы…" }));
+    if (liveRates) box.append(el("div", { class: "muted", style: "font-size:13px;margin-top:6px", textContent: "Нацбанк РК, курс на " + liveRates.date + ". Обновляется сам, суммы в других валютах пересчитываются." }));
+    else refreshRates(true);
+  } else {
+    const g = el("div", { class: "grid" });
+    for (const c of usedCurrencies()) g.append(field("1 " + CUR[c] + " = … " + CUR[base], (() => {
+      const i = el("input", { type: "number", step: "0.0001", inputMode: "decimal", value: rates[c] || "" });
+      i.oninput = () => { if (+i.value > 0) { rates[c] = +i.value; saveDebts(); render(); renderDebts(); } };
+      return i; })()));
+    box.append(g);
+  }
   box.append(el("div", { class: "actions", style: "margin-top:8px" }, currencySelectAdd()));
+}
+// ---------- курсы с сервера (Нацбанк РК) ----------
+let liveRates = null;
+function autoRates() { return SET().autoRates !== false; }
+async function refreshRates(force) {
+  if (!autoRates()) return;
+  if (!force && liveRates && Date.now() - liveRates.at < 3600e3) return;
+  let r; try { r = await request("GET", "api/rates", null, false); } catch (e) { return; }
+  if (r.status !== 200 || !r.json.rates) return;
+  liveRates = { ...r.json, at: Date.now() };
+  applyLiveRates();
+}
+function kztOf(c) { return c === "KZT" ? { kzt: 1, change: 0 } : liveRates && liveRates.rates[c]; }
+// курс валюты c в основной валюте и изменение за день
+function liveRate(c) {
+  const x = kztOf(c), b = kztOf(BASE()); if (!x || !b) return null;
+  const v = x.kzt / b.kzt, prev = (x.kzt - x.change) / (b.kzt - b.change);
+  return { v, change: v - prev };
+}
+function applyLiveRates() {
+  if (!liveRates || !autoRates()) return;
+  const d = D(); let changed = false;
+  for (const c of usedCurrencies()) {
+    const r = liveRate(c); if (!r) continue;
+    const v = +r.v.toFixed(r.v < 1 ? 6 : 4);
+    if (d.rates[c] !== v) { d.rates[c] = v; changed = true; }
+  }
+  if (changed) { saveDebts(); render(); renderDebts(); }
+  if (setSub === "money") renderRates();
+  else if (section === "debts") renderDebts();
+}
+// плитки курсов: число «прыгает» от прошлого увиденного значения к новому, стрелка — за день
+function fmtRate(v, like) { const n = (like != null ? like : v) < 1 ? 4 : 2; return v.toLocaleString("ru-RU", { minimumFractionDigits: n, maximumFractionDigits: n }); }
+function ratesStrip(cs) {
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem("salary-rates-seen") || "{}"); } catch (e) {}
+  const wrap = el("div", { class: "rates" }), base = BASE();
+  for (const c of cs) {
+    const r = liveRate(c); if (!r) continue;
+    const key = c + ">" + base, from = seen[key], num = el("b", { class: "rv", textContent: fmtRate(from != null ? from : r.v) });
+    const up = r.change > 0.00005, down = r.change < -0.00005;
+    wrap.append(el("div", { class: "rate" },
+      el("span", { class: "rc", textContent: (CURRENCIES[c] ? CURRENCIES[c][1] : c) + " " + CUR[c] }),
+      el("span", { class: "rn" }, num, el("span", { class: "muted", textContent: " " + CUR[base] })),
+      el("span", { class: "rd " + (up ? "plus" : down ? "minus" : "muted"), textContent: (up ? "▲ +" : down ? "▼ −" : "• ") + fmtRate(Math.abs(r.change), r.v) })));
+    if (from != null && Math.abs(from - r.v) > 1e-9) countUp(num, from, r.v);
+    seen[key] = r.v;
+  }
+  try { localStorage.setItem("salary-rates-seen", JSON.stringify(seen)); } catch (e) {}
+  return wrap;
+}
+function countUp(node, a, b) {
+  const t0 = performance.now(), dur = 900;
+  node.classList.add("jump", b > a ? "up" : "down");
+  const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); node.textContent = fmtRate(a + (b - a) * e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+  setTimeout(() => node.classList.remove("jump", "up", "down"), 1400);
 }
 function currencySelectAdd() {
   const s = select([["", "+ Добавить валюту…"], ...Object.entries(CURRENCIES).filter(([c]) => c !== BASE() && !D().rates[c]).map(([c, v]) => [c, v[1] + " " + v[0]])], "", v => {
@@ -2556,7 +2631,7 @@ async function doSync() {
       if (r.status !== 409) throw new Error("http");
       server = r.json; // конфликт — сливаем ещё раз
     }
-    if (changed) { renderNav(); if (periodStart(week) !== week) week = periodStart(today()); render(); renderDebts(); updateBadge(); schedulePushLater(); if (section === "settings") renderSettings(); } // перерисовываем, только если пришли изменения с другого устройства
+    if (changed) { renderNav(); if (periodStart(week) !== week) week = periodStart(today()); render(); renderDebts(); updateBadge(); schedulePushLater(); if (section === "settings") renderSettings(); applyLiveRates(); } // перерисовываем, только если пришли изменения с другого устройства
     setStatus("✓ " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }));
   } catch (e) {
     if (e.message === "auth") { syncing = false; alert("Сессия закончилась, войди заново"); logout(true); return; }
@@ -2917,7 +2992,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) { hiddenAt = Date.now(); if (auth) { clearTimeout(syncTimer); doSync(); } return; }
   if (!auth) return;
   if (!auth.temp && lockCfg().hash && document.getElementById("lockView").hidden && Date.now() - hiddenAt > LOCK_AFTER_MIN * 60e3) showLock("unlock");
-  else doSync();
+  else { doSync(); refreshRates(); }
 });
 
 // ---------- запуск ----------
@@ -2929,7 +3004,7 @@ function openApp(unlocked) {
   prune(); store();
   document.body.classList.add("app");
   renderNav(); showSection(section); render(); renderDebts(); renderAccount(); updateBadge();
-  doSync().finally(splashDone); setTimeout(splashDone, 5000); schedulePushLater(); checkMe();
+  doSync().finally(splashDone); setTimeout(splashDone, 5000); schedulePushLater(); checkMe(); refreshRates();
 }
 try { auth = JSON.parse(sessionStorage.getItem(AUTH_KEY) || localStorage.getItem(AUTH_KEY) || "null"); } catch (e) { auth = null; }
 if (auth && (auth.token || auth.guest)) { loadLocal(); openApp(); } else { auth = null; setAuthMode("login"); showView("authView"); }
