@@ -10,6 +10,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const https = require("https");
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
@@ -106,6 +107,47 @@ function readBody(req, cb) {
   req.on("data", c => { body += c; if (body.length > 2e6) req.destroy(); });
   req.on("end", () => { let j = null; try { j = JSON.parse(body || "{}"); } catch (e) {} cb(j); });
 }
+// ================= курсы валют Нацбанка РК =================
+// Берём раз в час с nationalbank.kz, храним в rates.json (если Нацбанк недоступен — отдаём последние).
+// RATES_URL можно переопределить (для проверки); {date} заменяется на дату ДД.ММ.ГГГГ по Астане.
+const RATES_FILE = path.join(DATA_DIR, "rates.json");
+const RATES_URL = process.env.RATES_URL || "https://nationalbank.kz/rss/get_rates.cfm?fdate={date}";
+let ratesCache = readJSON(RATES_FILE, null), ratesLoading = null;
+function astanaDate() { const d = new Date(Date.now() + 5 * 3600e3); return String(d.getUTCDate()).padStart(2, "0") + "." + String(d.getUTCMonth() + 1).padStart(2, "0") + "." + d.getUTCFullYear(); }
+function fetchText(url, cb, hops = 0) {
+  const r = (url.startsWith("https:") ? https : http).get(url, { timeout: 10000, headers: { "User-Agent": "Mozilla/5.0 (rates)" } }, res => {
+    if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && hops < 3) { res.resume(); return fetchText(new URL(res.headers.location, url).href, cb, hops + 1); }
+    if (res.statusCode !== 200) { res.resume(); return cb(new Error("HTTP " + res.statusCode)); }
+    let body = ""; res.setEncoding("utf8"); res.on("data", c => body += c); res.on("end", () => cb(null, body));
+  });
+  r.on("timeout", () => r.destroy(new Error("timeout"))); r.on("error", e => cb(e));
+}
+// <item><title>USD</title><description>470.5</description><quant>1</quant><index>UP</index><change>+1.2</change></item>
+function parseNbk(xml) {
+  const tag = (s, t) => { const m = new RegExp("<" + t + ">\\s*([^<]*?)\\s*</" + t + ">", "i").exec(s); return m ? m[1] : ""; };
+  const rates = {};
+  for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    const code = tag(m[1], "title").toUpperCase(), q = Number(tag(m[1], "quant")) || 1;
+    const val = Number(tag(m[1], "description").replace(",", ".")), ch = Number(tag(m[1], "change").replace(",", ".")) || 0;
+    if (/^[A-Z]{3}$/.test(code) && val > 0) rates[code] = { kzt: +(val / q).toFixed(6), change: +(ch / q).toFixed(6) };
+  }
+  const date = tag(xml, "date");
+  return Object.keys(rates).length ? { date, rates } : null;
+}
+function getRates(cb) {
+  if (ratesCache && Date.now() - ratesCache.fetched < 3600e3) return cb(ratesCache);
+  if (!ratesLoading) {
+    ratesLoading = [];
+    fetchText(RATES_URL.replace("{date}", astanaDate()), (err, xml) => {
+      const parsed = !err && parseNbk(xml);
+      if (parsed) { ratesCache = { ...parsed, source: "Нацбанк РК", fetched: Date.now() }; writeJSON(RATES_FILE, ratesCache); }
+      else { console.log("Курсы Нацбанка не получены:", err ? err.message : "пустой ответ"); if (ratesCache) ratesCache.fetched = Date.now() - 3000e3; } // повторим через 10 минут
+      const waiting = ratesLoading; ratesLoading = null; for (const f of waiting) f(ratesCache);
+    });
+  }
+  ratesLoading.push(cb);
+}
+
 // ================= сброс пароля через админа =================
 // Админы — логины из переменной ADMIN_LOGINS (через запятую). Запросы «забыл пароль» лежат в requests.json.
 const ADMINS = String(process.env.ADMIN_LOGINS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
@@ -294,6 +336,8 @@ function api(req, res, url) {
   });
 
   if (url.startsWith("/api/v1/")) return siri(req, res, url);
+  // курсы — без входа: нужны и гостю, и виджетам на телефоне
+  if (url === "/api/rates") return getRates(r => r ? send(res, 200, { date: r.date, source: r.source, updated: r.fetched, rates: r.rates }) : send(res, 503, { error: "Курсы пока недоступны" }));
   if (url === "/api/push/key") return send(res, 200, { key: vapid ? vapid.publicKey : null });
 
   const s = sessionOf(req);
