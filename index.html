@@ -786,6 +786,19 @@ function shiftDetail(s, html) {
   return "";
 }
 
+// удалить человека вместе с его долгами и платежами; точки, где он начальник, остаются без начальника
+function deletePerson(id) {
+  const d = D(), p = person(id); if (!p) return;
+  const items = d.items.filter(i => i.personId === id), pays = d.payments.filter(x => x.personId === id), pts = p.points || [];
+  const warn = [items.length ? "долгов: " + items.length : "", pays.length ? "платежей: " + pays.length : ""].filter(Boolean).join(", ");
+  if (!confirm("Удалить «" + p.name + "»?" + (warn ? "\nВместе с ним удалятся " + warn + "." : "") + (pts.length ? "\nТочки " + pts.join(", ") + " останутся без начальника." : ""))) return;
+  d.people = d.people.filter(x => x.id !== id);
+  d.items = d.items.filter(i => i.personId !== id);
+  d.payments = d.payments.filter(x => x.personId !== id);
+  for (const w of Object.values((d.plan || {}).weeks || {})) if (w.lines) w.lines = w.lines.filter(l => l.personId !== id);
+  saveDebts(); renderDebts(); render();
+}
+
 // ---------- расчёт долгов ----------
 function person(id) { return D().people.find(p => p.id === id); }
 function bossOf(point) { return D().people.find(p => (p.points || []).includes(point)); }
@@ -1247,8 +1260,7 @@ function renderDebts() {
     inner.append(el("div", { class: "actions", style: "margin-top:10px" },
       el("button", { class: "small", textContent: "Отдать", onclick: () => payForm(formBox, { personId: p.id }) }),
       el("button", { class: "ghost small", textContent: "Взял ещё", onclick: () => debtForm(formBox, p.id) }),
-      !b.items.length && !pays.length && !(p.points || []).length ? el("button", { class: "del small", textContent: "Удалить человека", onclick: () => {
-        d.people = d.people.filter(x => x !== p); saveDebts(); renderDebts(); } }) : null), formBox);
+      el("button", { class: "del small", textContent: "Удалить человека", onclick: () => deletePerson(p.id) })), formBox);
     det.append(inner);
     box.append(det);
   }
@@ -2592,7 +2604,8 @@ function merge(local, remote) {
   }
   const a = local.debts, b = remote.debts;
   // при равенстве берём серверную версию
-  out.debts = !b ? a : (a.updatedAt || 0) > (b.updatedAt || 0) ? a : b;
+  // если содержимое одинаковое — оставляем свой объект: на него ссылаются открытые формы и кнопки
+  out.debts = !b ? a : (a.updatedAt || 0) > (b.updatedAt || 0) ? a : JSON.stringify(a) === JSON.stringify(b) ? a : b;
   out.cache = local.cache || remote.cache;
   if (out.debts !== a && JSON.stringify(out.debts) !== JSON.stringify(a)) fromServer = true;
   return { merged: out, fromServer };
