@@ -95,6 +95,9 @@
   .muted { color:var(--on-surface-v); font-size:13px; }
   .big { font-size:32px; font-weight:400; letter-spacing:0; line-height:1.2; }
   .plus { color:var(--ok); } .minus { color:var(--error); } .warn { color:var(--warn); } .done { color:var(--ok); }
+  .recog { display:flex; align-items:center; gap:12px; width:100%; text-align:left; background:var(--surface-c-high); color:var(--on-surface); border:1px dashed var(--outline); border-radius:16px; padding:10px 12px; margin-bottom:8px; }
+  .recog .av { width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--surface-c-highest); flex:none; }
+  .recog .tx { flex:1; display:flex; flex-direction:column; } .recog .tx span { font-size:13px; color:var(--on-surface-v); } .recog .ch { color:var(--on-surface-v); font-size:22px; }
   .warnbox { background:var(--error-c, rgba(200,60,60,.12)); color:var(--on-error-c, inherit); border-radius:12px; padding:12px; font-size:14px; line-height:1.4; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; }
   .line { display:flex; justify-content:space-between; gap:10px; padding:5px 0; }
@@ -1384,7 +1387,44 @@ const CATS = {
   food: ["Еда", "🍔", "#F28B82"], transport: ["Дорога", "🚌", "#FDD663"], home: ["Жильё", "🏠", "#81C995"], phone: ["Связь", "📱", "#78D9EC"],
   shop: ["Покупки", "🛍", "#AECBFA"], fun: ["Развлечения", "🎉", "#D7AEFB"], health: ["Здоровье", "💊", "#FCAD70"], other: ["Другое", "📦", "#BDC1C6"],
 };
-const SPECIAL = { reserve: ["Еда и дорога (резерв)", "🍽", "#E6C9A8"], debts: ["Долги", "💸", "#8AB4F8"] };
+const SPECIAL = { reserve: ["Еда и дорога (резерв)", "🍽", "#E6C9A8"], debts: ["Долги", "💸", "#8AB4F8"], unknown: ["Не распознано", "❔", "#BDC1C6"] };
+// ---------- распознавание категории по названию траты ----------
+// 1) что человек сам выбирал раньше для такого же названия; 2) ключевые слова; иначе — «не распознано»
+const CAT_WORDS = {
+  food: ["продукт", "магнум", "magnum", "small", "смолл", "galmart", "галмарт", "анвар", "супермаркет", "маркет", "market", "гипермаркет", "кафе", "cafe", "ресторан", "кофе", "coffee", "кофейн", "бургер", "burger", "пицц", "pizza", "шаурм", "донер", "столов", "обед", "ужин", "завтрак", "еда", "glovo", "wolt", "хлеб", "пекарн", "мясо", "базар", "kfc", "макдон", "starbucks", "фастфуд"],
+  transport: ["такси", "taxi", "yandex go", "яндекс go", "uber", "indrive", "индрайв", "автобус", "onay", "онай", "азс", "бензин", "заправк", "qazaq oil", "helios", "sinooil", "гелиос", "парковк", "parking", "метро", "проезд", "дорога", "автомойк", "шиномонтаж"],
+  home: ["аренд", "квартир", "коммунал", "кск", "жкх", "осви", "мебел", "ремонт квартир", "хозтовар"],
+  phone: ["связь", "beeline", "билайн", "kcell", "tele2", "теле2", "activ", "altel", "алтел", "казахтелеком", "kazakhtelecom", "интернет", "мобильн"],
+  shop: ["wildberries", "вайлдберриз", "ozon", "озон", "kaspi магазин", "одежд", "обув", "lc waikiki", "technodom", "технодом", "sulpak", "сулпак", "mechta", "мечта", "dns", "zara", "детский мир", "косметик"],
+  fun: ["кино", "kinopark", "кинопарк", "chaplin", "чаплин", "steam", "playstation", "netflix", "spotify", "youtube", "бар ", "паб", "клуб", "боулинг", "караоке", "кальян", "концерт", "театр"],
+  health: ["аптек", "apteka", "фарм", "pharm", "клиник", "врач", "стоматолог", "анализ", "лекарств", "invivo", "инвиво", "олимп", "больниц", "медцентр", "оптик"],
+};
+const normTitle = t => String(t || "").toLowerCase().replace(/[«»"'`.,()]/g, " ").replace(/\s+/g, " ").trim();
+function CATRULES() { const d = D(); if (!d.catRules) d.catRules = {}; return d.catRules; }
+function guessCat(title) {
+  const t = normTitle(title); if (!t) return null;
+  if (CATRULES()[t]) return CATRULES()[t];
+  const words = " " + t + " ";
+  for (const [k, list] of Object.entries(CAT_WORDS)) if (list.some(w => words.includes(" " + w))) return k;
+  return null;
+}
+// человек сам выбрал категорию — запоминаем и раскладываем другие нераспознанные с тем же названием
+function learnCat(title, cat) {
+  const t = normTitle(title); if (!t || !CATS[cat]) return;
+  CATRULES()[t] = cat;
+  for (const w of Object.values(PL().weeks || {})) for (const l of w.lines || []) if (l.kind === "expense" && l.cat === "unknown" && normTitle(l.title) === t) l.cat = cat;
+}
+function unknownLines() { const out = []; for (const w of Object.values(PL().weeks || {})) for (const l of w.lines || []) if (l.kind === "expense" && l.cat === "unknown") out.push(l); return out; }
+// «Помогите распознать трату»: выбор категории, запоминаем на будущее
+function recognizeLine(l, after) {
+  actionSheet("«" + (l.title || "Трата") + "» — это…", [...Object.entries(CATS).map(([k, v]) => [v[1] + " " + v[0], () => {
+    l.cat = k; learnCat(l.title, k); saveDebts(); (after || render)();
+  }]), ["Не сейчас", () => {}]]);
+}
+function recognizeAll() {
+  const list = unknownLines(); if (!list.length) return;
+  const l = list[0]; recognizeLine(l, () => { render(); renderPlanTab(); if (unknownLines().length) setTimeout(recognizeAll, 200); });
+}
 function catOf(k) { return CATS[k] || SPECIAL[k] || CATS.other; }
 function catName(k) { return catOf(k)[0]; }
 
@@ -1520,6 +1560,7 @@ function planRowMenu(r) {
     [r.done ? "Не оплачено" : "Оплачено", () => { const w = planWeekEdit(r.P); w.recur[r.r.id] = { ...(w.recur[r.r.id] || {}), done: !r.done }; re(); }],
     ["Сумма в этот раз", () => { const v = askNumber(r.title, -r.amount); if (v !== null) { const w = planWeekEdit(r.P); w.recur[r.r.id] = { ...(w.recur[r.r.id] || {}), amount: Math.max(0, v) }; re(); } }]]);
   if (r.kind === "expense") return actionSheet(r.title, [
+    [r.l.cat === "unknown" ? "Указать категорию" : "Сменить категорию", () => recognizeLine(r.l, () => { render(); renderPlanTab(); })],
     [r.done ? "Ещё не потрачено" : "Потрачено", () => { r.l.done = !r.l.done; re(); }],
     ["Удалить", () => { const w = planWeekEdit(r.P); w.lines = w.lines.filter(x => x !== r.l); re(); }, "minus"]]);
   if (r.kind === "save") return actionSheet(r.title, [["Отложил " + money(-r.amount), () => { r.g.deposits.push({ id: uid(), date: today(), amount: -r.amount }); re(); renderSavings(); }],
@@ -1662,7 +1703,14 @@ function renderExpenses(S) {
     const p = person(x.personId) || { name: "?" };
     row("debts", p.name, "долг" + (p.currency && p.currency !== BASE() ? " · " + money(x.amount, p.currency) : "") + " · " + dm(x.date), x.kzt, () => actionSheet(p.name, [["Удалить платёж", () => { D().payments = D().payments.filter(y => y !== x); saveDebts(); render(); renderDebts(); }, "minus"]]));
   }
+  const unk = S.expenses.filter(l => l.cat === "unknown");
+  if (unk.length) sp.append(el("button", { class: "recog", onclick: recognizeAll },
+    el("span", { class: "av", textContent: "❔" }),
+    el("span", { class: "tx" }, el("b", { textContent: "Помогите распознать " + (unk.length === 1 ? "трату" : "траты (" + unk.length + ")") }),
+      el("span", { textContent: "Не поняли, что это за покупка. Укажешь один раз — дальше будем узнавать сами" })),
+    el("span", { class: "ch", textContent: "›" })));
   for (const l of S.expenses) row(l.cat || "other", l.title || "Трата", catName(l.cat) + (l.done ? "" : " · план"), l.amount, () => actionSheet(l.title || "Трата", [
+    ...(l.cat === "unknown" ? [["Указать категорию", () => recognizeLine(l)]] : [["Сменить категорию", () => recognizeLine(l)]]),
     [l.done ? "Ещё не потрачено" : "Потрачено", () => { l.done = !l.done; saveDebts(); render(); }],
     ["Удалить", () => { const w = planWeekEdit(payDate(week)); w.lines = w.lines.filter(y => y !== l); saveDebts(); render(); renderDebts(); }, "minus"]]), !l.done);
   for (const x of weekPayments(week).filter(x => x.deduction)) {
@@ -1677,17 +1725,24 @@ function renderExpenses(S) {
 // форма траты: категория, сумма, название; P — день выплаты, с которой тратишь
 function expenseForm(box, P, after, done) {
   box.innerHTML = "";
-  const st = { title: "", amount: null, cat: "food" };
-  const chips = el("div", { class: "chips" });
-  const drawChips = () => { chips.innerHTML = ""; for (const [k, v] of Object.entries(CATS)) chips.append(el("button", { class: "chip" + (st.cat === k ? " on" : ""), textContent: v[1] + " " + v[0], onclick: () => { st.cat = k; drawChips(); } })); };
+  // категорию выбирать не обязательно: подскажем по названию, а если не узнаем — спросим потом, без спешки
+  const st = { title: "", amount: null, cat: null, guess: null };
+  const chips = el("div", { class: "chips" }), hint = el("div", { class: "muted", style: "font-size:13px;margin-top:4px" });
+  const drawChips = () => {
+    chips.innerHTML = ""; const cur = st.cat || st.guess;
+    for (const [k, v] of Object.entries(CATS)) chips.append(el("button", { class: "chip" + (cur === k ? " on" : ""), textContent: v[1] + " " + v[0], onclick: () => { st.cat = st.cat === k ? null : k; drawChips(); } }));
+    hint.textContent = st.cat ? "" : st.guess ? "Категория подобрана по названию — можно поменять" : "Категорию можно не выбирать";
+  };
   drawChips();
   box.append(el("div", { class: "form" }, chips, el("div", { class: "grid", style: "margin-top:8px" },
       field("Сумма, " + CUR[BASE()], numInput(null, "0", v => st.amount = v)),
-      field("На что (можно пусто)", el("input", { type: "text", placeholder: "например, обед", oninput: e => st.title = e.target.value }))),
+      field("На что или где (можно пусто)", el("input", { type: "text", placeholder: "например, обед или ИП Иванов", oninput: e => { st.title = e.target.value; st.guess = guessCat(st.title); drawChips(); } }))), hint,
     el("div", { class: "actions", style: "margin-top:12px" },
       el("button", { textContent: "Добавить", onclick: () => {
         if (!st.amount) { alert("Введи сумму"); return; }
-        planWeekEdit(P).lines.push({ id: uid(), kind: "expense", cat: st.cat, title: st.title.trim() || catName(st.cat), amount: st.amount, done: !!done });
+        const title = st.title.trim(), cat = st.cat || st.guess || (title ? "unknown" : "other");
+        if (st.cat && title) learnCat(title, st.cat);
+        planWeekEdit(P).lines.push({ id: uid(), kind: "expense", cat, title: title || catName(cat), amount: st.amount, done: !!done });
         saveDebts(); box.innerHTML = ""; after();
       } }),
       el("button", { class: "ghost", textContent: "Отмена", onclick: () => box.innerHTML = "" }))));
