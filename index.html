@@ -136,6 +136,22 @@
   .li .am { text-align:right; white-space:nowrap; font-weight:500; } .li .am small { display:block; font-weight:400; color:var(--on-surface-v); font-size:12px; }
   .li.dim { opacity:.6; }
   .dayhead { font-size:13px; font-weight:500; color:var(--primary); margin:14px 0 2px; }
+  /* план по выплатам */
+  .phead { display:flex; justify-content:space-between; align-items:center; width:100%; background:transparent; color:var(--on-surface); padding:0 2px 6px; min-height:40px; text-align:left; }
+  .phead b { display:block; font-size:16px; font-weight:500; } .phead small { color:var(--on-surface-v); font-size:12px; } .phead .plus { font-weight:500; }
+  .prow { gap:10px; } .prow .tx, .prow .am { cursor:pointer; }
+  .prow .handle { width:28px; height:40px; display:flex; align-items:center; justify-content:center; color:var(--on-surface-v); touch-action:none; cursor:grab; flex-shrink:0; }
+  .prow.dragging { background:var(--surface-c-highest); border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,.3); position:relative; z-index:2; }
+  .prio { min-height:20px; padding:0 6px; margin-right:6px; border-radius:6px; font-size:11px; font-weight:500; vertical-align:1px; line-height:20px; }
+  .prio.p-high { background:var(--error-c); color:var(--error); }
+  .prio.p-normal { background:var(--secondary-c); color:var(--on-secondary-c); }
+  .prio.p-low { background:transparent; color:var(--on-surface-v); border:1px solid var(--outline-v); }
+  .prow.sugg { opacity:.55; } .prow.sugg .av { background:transparent; border:1px dashed var(--outline); color:var(--on-surface-v); }
+  .padd1 { width:36px; height:36px; min-height:36px; padding:6px; border-radius:50%; background:transparent; color:var(--primary); border:1px solid var(--outline); flex-shrink:0; }
+  .pleft { display:flex; justify-content:space-between; align-items:center; padding:10px 0 4px; border-top:1px solid var(--outline-v); margin-top:4px; }
+  .pleft b { font-size:18px; } .pleft.minus b, .pleft.minus span { color:var(--error); }
+  .psh { font-size:13px; font-weight:500; color:var(--on-surface-v); margin:12px 0 0; }
+  .padd { width:100%; margin-top:8px; display:flex; align-items:center; justify-content:center; gap:6px; }
 
   /* вход и блокировка */
   .center { max-width:360px; margin:40px auto 0; }
@@ -440,11 +456,11 @@
 <!-- ================= ПЛАН ================= -->
 <section id="sec-plan" class="sec" hidden>
   <div class="card">
-    <div class="row"><h2>Баланс по плану</h2><span class="muted" id="planHorizon"></span></div>
+    <div class="row"><h2>Остаток по выплатам</h2><span class="muted" id="planHorizon"></span></div>
     <div id="planChart"></div>
     <div class="chips" id="planChips" style="margin-top:8px"></div>
   </div>
-  <div class="card"><div id="planList"></div></div>
+  <div id="planList"></div>
 </section>
 
 <!-- ================= НАКОПЛЕНИЯ ================= -->
@@ -1348,7 +1364,7 @@ function recurFor(P) {
   }
   return out;
 }
-function lineKZT(l) { if (l.kind === "expense") return Number(l.amount) || 0; const p = person(l.personId); return p && p.currency && p.currency !== BASE() ? (l.kzt || Math.round(l.amount * rateOf(p.currency))) : l.amount; }
+function lineKZT(l) { if (l.kind === "expense" || l.kind === "recur" || l.kind === "save") return Number(l.amount) || 0; const p = person(l.personId); return p && p.currency && p.currency !== BASE() ? (l.kzt || Math.round(l.amount * rateOf(p.currency))) : l.amount; }
 
 // ================= ИКОНКИ (Material) =================
 const ICONS = {
@@ -1461,12 +1477,14 @@ function planModel() {
     rows.push({ date: P, P, kind: "income", title: "Зарплата", sub: w.salary !== null && w.salary !== undefined ? "своя сумма на эту выплату" : "средняя", amount: salary });
     if (food) rows.push({ date: P, P, kind: "food", title: "Еда и дорога", sub: "отложить с ЗП", amount: -food });
     for (const x of recurFor(P)) {
+      if ((w.lines || []).some(l => l.recurId === x.r.id)) continue;
       const st = (w.recur || {})[x.r.id] || {}, amt = st.amount !== undefined ? st.amount : x.r.amount;
       net -= amt;
       rows.push({ date: x.date, P, kind: "recur", title: x.r.title, sub: "ежемесячно", amount: -amt, done: !!st.done, r: x.r });
     }
     for (const l of (w.lines || []).filter(l => !(l.auto && !l.done))) {
       const v = lineKZT(l); net -= v;
+      if (l.kind === "recur" || l.kind === "save") continue;
       if (l.kind === "expense") { rows.push({ date: P, P, kind: "expense", title: l.title || "Трата", sub: catName(l.cat), amount: -v, done: !!l.done, l }); continue; }
       const p = person(l.personId) || { name: "?" }, it = l.itemId && d.items.find(i => i.id === l.itemId);
       if (!l.done) {
@@ -1541,69 +1559,245 @@ function balanceChart(rows) {
 
 const KIND_IC = { income: ["wallet", "var(--ok-c)", "var(--ok)"], food: ["food", "var(--surface-c-highest)", "var(--on-surface-v)"], recur: ["repeat", "var(--warn-c)", "var(--warn)"],
   expense: ["cart", "var(--surface-c-highest)", "var(--on-surface-v)"], debt: ["down", "var(--secondary-c)", "var(--on-secondary-c)"], save: ["flag", "var(--primary-c)", "var(--on-primary-c)"] };
+
+// ================= ПЛАН: сам расписываешь, что купишь с каждой зарплаты =================
+// Строки плана лежат в D().plan.weeks[P].lines в том порядке, в каком их расставил человек.
+// Приложение только подсказывает серым: ежемесячные платежи, долги, накопления — нажал «+», и подсказка стала строкой.
+const lineKind = l => l.kind || "debt";
+// факт, а не план: траты из выписки и «потратил» со вкладки Зарплата
+const isFact = l => l.kind === "expense" && l.done && !l.planned;
+function planItems(w) { return (w.lines || []).filter(l => !isFact(l) && !(l.auto && !l.done)); }
+function planPaydays() { const pd = paydays(), lp = lastPayday(); return pd[0] === lp ? pd : [lp, ...pd]; }
+// ЗП на выплату: своя сумма → по сменам этого периода → средняя
+function planSalary(P) {
+  const w = planWeekGet(P); if (w.salary !== null && w.salary !== undefined) return { v: w.salary, src: "своя сумма" };
+  const k = periodForPay(P), real = data.weeks[k] && data.weeks[k].shifts.length ? weekSummary(k).payout : 0;
+  if (real > 0) return { v: real, src: "по сменам" };
+  return { v: D().planSalary || 0, src: D().planSalary ? "средняя" : "не задана" };
+}
+function lineTitle(l) {
+  const k = lineKind(l);
+  if (k === "debt") { const p = person(l.personId); return "Отдать: " + (p ? p.name : "?"); }
+  if (k === "save") { const g = GOALS().find(x => x.id === l.goalId); return "Отложить: " + (g ? g.title : l.title || "цель"); }
+  return l.title || (k === "recur" ? "Платёж" : "Покупка");
+}
+// старые отметки ежемесячных платежей (раньше считались сами) → строки плана
+function migrateRecur(P) {
+  const w = PL().weeks[P]; if (!w || !w.recur || !Object.keys(w.recur).length) return false;
+  for (const [id, st] of Object.entries(w.recur)) {
+    const r = (D().recurring || []).find(x => x.id === id); if (!r || w.lines.some(l => l.recurId === id)) continue;
+    w.lines.push({ id: uid(), kind: "recur", recurId: id, title: r.title, amount: st.amount !== undefined ? st.amount : r.amount, done: !!st.done, prio: "normal" });
+  }
+  w.recur = {}; return true;
+}
+// модель: по каждой выплате — ЗП, резерв на еду, строки человека с остатком после каждой, серые подсказки
+function planBoard() {
+  const d = D(), pd = planPaydays(), food = d.food || 0, paid = allocate();
+  const rem = {}; for (const it of d.items) rem[it.id] = Math.max(0, it.amount - paid[it.id]);
+  const goals = goalsOrdered(), need = {}; goals.forEach(g => need[g.id] = Math.max(0, g.target - goalSaved(g)));
+  // запланированные, но ещё не отданные долги и взносы уменьшают то, что подсказывать дальше
+  for (const P of pd) for (const l of planItems(planWeekGet(P))) {
+    if (l.done) continue;
+    if (lineKind(l) === "debt") { let left = Number(l.amount) || 0;
+      const its = l.itemId ? d.items.filter(i => i.id === l.itemId) : d.items.filter(i => i.personId === l.personId).sort(itemOrder);
+      for (const i of its) { const t = Math.min(left, rem[i.id] || 0); rem[i.id] -= t; left -= t; } }
+    if (lineKind(l) === "save" && need[l.goalId] !== undefined) need[l.goalId] = Math.max(0, need[l.goalId] - (Number(l.amount) || 0));
+  }
+  let carry = 0;
+  const out = pd.map(P => {
+    const w = planWeekGet(P), sal = planSalary(P), hide = new Set(w.hide || []);
+    let bal = sal.v - food;
+    const items = planItems(w).map(l => { bal -= lineKZT(l); return { l, left: bal }; });
+    const spent = (w.lines || []).filter(isFact).reduce((s, l) => s + (Number(l.amount) || 0), 0);
+    bal -= spent;
+    const after = bal, sugg = []; let free = bal;
+    for (const x of recurFor(P)) if (!w.lines || !w.lines.some(l => l.recurId === x.r.id)) {
+      if (hide.has("r:" + x.r.id)) continue;
+      sugg.push({ key: "r:" + x.r.id, kind: "recur", title: x.r.title, sub: "ежемесячно · " + dm(x.date), amount: x.r.amount, line: { kind: "recur", recurId: x.r.id, title: x.r.title, amount: x.r.amount, date: x.date } });
+      free -= x.r.amount;
+    }
+    for (const it of d.items.filter(i => person(i.personId) && rem[i.id] > 0).sort(planOrder)) {
+      if (free <= 0) break; if (hide.has("d:" + it.id)) continue;
+      const p = person(it.personId), rate = rateOf(p.currency), needK = Math.round(rem[it.id] * rate), pay = Math.min(free, needK);
+      const amount = pay === needK ? rem[it.id] : Math.floor(pay / rate); if (amount <= 0) continue;
+      rem[it.id] -= amount; free -= pay;
+      sugg.push({ key: "d:" + it.id, kind: "debt", title: "Отдать: " + p.name, sub: (it.title !== "Долг" ? it.title + " · " : "") + (rem[it.id] <= 0 ? "закроешь" : "часть") + (it.due ? " · срок " + dm(it.due) : ""),
+        amount: pay, cur: p.currency, curAmount: amount, line: { personId: p.id, itemId: it.id, amount, kzt: pay, prio: it.priority || "normal" } });
+    }
+    for (const g of goals) {
+      if (free <= 0) break; if (need[g.id] <= 0 || hide.has("g:" + g.id)) continue;
+      const x = Math.min(free, need[g.id]); need[g.id] -= x; free -= x;
+      sugg.push({ key: "g:" + g.id, kind: "save", title: "Отложить: " + g.title, sub: need[g.id] <= 0 ? "цель наберётся" : "накопления", amount: x, line: { kind: "save", goalId: g.id, title: g.title, amount: x, prio: "low" } });
+    }
+    carry += after;
+    return { P, w, sal, food, items, spent, factN: (w.lines || []).filter(isFact).length, after, carry, sugg, hidden: hide.size };
+  });
+  return out;
+}
+
+const PRIO_CLS = { high: "p-high", normal: "p-normal", low: "p-low" };
+const prioOf = l => PRIORITY[l.prio] ? l.prio : "normal";
+let planShowAll = false;
 function renderPlanTab() {
   if (!auth) return;
   const d = D(), chips = document.getElementById("planChips"), list = document.getElementById("planList"), chart = document.getElementById("planChart");
+  let mig = false; for (const P of planPaydays()) mig = migrateRecur(P) || mig; if (mig) saveDebts();
   chips.innerHTML = ""; list.innerHTML = "";
   const chip = (txt, fn, on) => chips.append(el("button", { class: "chip" + (on ? " on" : ""), textContent: txt, onclick: fn }));
-  chip("ЗП ≈ " + (d.planSalary ? money(d.planSalary) : "не задана"), () => { const v = askNumber("Средняя ЗП за период", d.planSalary); if (v !== null) { d.planSalary = Math.max(0, v); saveDebts(); renderPlanTab(); } }, !d.planSalary);
+  chip("ЗП ≈ " + (d.planSalary ? money(d.planSalary) : "не задана"), () => { const v = askNumber("Средняя ЗП за период (для будущих выплат)", d.planSalary); if (v !== null) { d.planSalary = Math.max(0, v); saveDebts(); renderPlanTab(); } }, !d.planSalary);
   chip("Еда " + money(d.food || 0), () => { const v = askNumber("Сколько откладывать с каждой ЗП на еду и дорогу", d.food); if (v !== null) { d.food = Math.max(0, v); saveDebts(); renderPlanTab(); render(); } });
   chip("Ежемесячные: " + (d.recurring || []).length, () => { showSection("settings"); showSub("recurring"); });
-  if (!d.planSalary) {
-    chart.innerHTML = "<div class='muted'>Укажи среднюю ЗП — план распишется сам: зарплаты, ежемесячные платежи, долги по приоритету и накопления.</div>";
-    document.getElementById("planHorizon").textContent = "";
-    return;
-  }
-  const M = planModel(), pd = M.pd;
-  document.getElementById("planHorizon").textContent = pd.length + " выплат · до " + dm(pd[pd.length - 1]);
-  chart.innerHTML = balanceChart(M.rows);
-  let lastDate = "";
-  for (const r of M.rows) {
-    if (r.date !== lastDate) { lastDate = r.date; list.append(el("div", { class: "dayhead", textContent: fmtDate(r.date) + (pd.includes(r.date) ? " · выплата" : "") })); }
-    const [icn, bg, fg] = KIND_IC[r.kind];
-    const row = el("button", { class: "li" + (r.done ? " dim" : ""), onclick: () => planRowMenu(r) },
-      el("span", { class: "av", style: "background:" + bg + ";color:" + fg, html: ic(r.done ? "check" : icn) }),
-      el("span", { class: "tx" }, el("b", { textContent: r.title }), el("span", { textContent: r.sub + (r.cur && r.cur !== BASE() ? " · " + money(r.curAmount, r.cur) : "") })),
-      el("span", { class: "am" + (r.amount > 0 ? " plus" : "") }, (r.amount > 0 ? "+" : "−") + money(Math.abs(r.amount)),
-        el("small", { class: r.balance < 0 ? "minus" : "", textContent: money(r.balance) })));
-    list.append(row);
-  }
+  const B = planBoard();
+  document.getElementById("planHorizon").textContent = B.length + " выплат · до " + dm(B[B.length - 1].P);
+  chart.innerHTML = balanceChart(B.map(b => ({ date: b.P, balance: b.carry }))) || "";
+  if (!d.planSalary) chart.append(el("div", { class: "muted", style: "margin-top:6px", textContent: "Укажи среднюю ЗП (чип ниже) — будет видно, сколько останется с будущих выплат." }));
+  const n = planShowAll ? B.length : Math.min(B.length, 3);
+  B.slice(0, n).forEach(b => list.append(planCard(b)));
+  if (B.length > n) list.append(el("button", { class: "ghost", style: "width:100%", textContent: "Показать дальше (" + (B.length - n) + ")", onclick: () => { planShowAll = true; renderPlanTab(); } }));
 }
-// действия по нажатию на строку плана
-function planRowMenu(r) {
-  const d = D(), re = () => { saveDebts(); renderPlanTab(); renderDebts(); render(); };
-  if (r.kind === "income") return actionSheet("Зарплата " + fmtDate(r.P), [
-    ["Своя сумма на эту выплату", () => { const v = askNumber("ЗП на " + fmtDate(r.P), r.amount); if (v !== null) { planWeekEdit(r.P).salary = Math.max(0, v); re(); } }],
-    ...(planWeekGet(r.P).salary !== null && planWeekGet(r.P).salary !== undefined ? [["Вернуть среднюю", () => { planWeekEdit(r.P).salary = null; re(); }]] : [])]);
-  if (r.kind === "food") return actionSheet("Еда и дорога", [["Изменить сумму (для всех выплат)", () => { const v = askNumber("Сколько откладывать с каждой ЗП", d.food); if (v !== null) { d.food = Math.max(0, v); re(); } }]]);
-  if (r.kind === "recur") return actionSheet(r.title + " · " + fmtDate(r.date), [
-    [r.done ? "Не оплачено" : "Оплачено", () => { const w = planWeekEdit(r.P); w.recur[r.r.id] = { ...(w.recur[r.r.id] || {}), done: !r.done }; re(); }],
-    ["Сумма в этот раз", () => { const v = askNumber(r.title, -r.amount); if (v !== null) { const w = planWeekEdit(r.P); w.recur[r.r.id] = { ...(w.recur[r.r.id] || {}), amount: Math.max(0, v) }; re(); } }]]);
-  if (r.kind === "expense") return actionSheet(r.title, [
-    [r.l.cat === "unknown" ? "Указать категорию" : "Сменить категорию", () => recognizeLine(r.l, () => { render(); renderPlanTab(); })],
-    [r.done ? "Ещё не потрачено" : "Потрачено", () => { r.l.done = !r.l.done; re(); }],
-    ["Удалить", () => { const w = planWeekEdit(r.P); w.lines = w.lines.filter(x => x !== r.l); re(); }, "minus"]]);
-  if (r.kind === "save") return actionSheet(r.title, [["Отложил " + money(-r.amount), () => { r.g.deposits.push({ id: uid(), date: today(), amount: -r.amount }); re(); renderSavings(); }],
-    ["Открыть накопления", () => showSection("savings")]]);
-  if (r.kind === "debt") {
-    const l = r.l, it = r.it || (l && l.itemId && d.items.find(i => i.id === l.itemId)), p = person(l ? l.personId : it.personId);
-    const curAmt = l ? l.amount : r.curAmount, cur = p.currency || BASE();
-    const pay = amount => {
-      const pid = uid(), kzt = Math.round(amount * rateOf(cur));
-      d.payments.push({ id: pid, personId: p.id, itemId: it ? it.id : null, date: today(), amount, kzt, week: periodForPay(r.P), deduction: false, point: null });
-      if (l) { l.done = true; l.paymentId = pid; l.amount = amount; l.kzt = kzt; }
-      else planWeekEdit(r.P).lines.push({ id: uid(), personId: p.id, itemId: it ? it.id : null, amount, kzt, done: true, paymentId: pid });
-      re();
-    };
-    if (l && l.done) return actionSheet(p.name, [["Отменить оплату", () => { d.payments = d.payments.filter(x => x.id !== l.paymentId); const w = planWeekEdit(r.P); w.lines = w.lines.filter(x => x !== l); re(); }, "minus"]]);
-    return actionSheet(p.name + " · " + money(curAmt, cur), [
-      ["Оплачено", () => pay(curAmt)],
-      ["Оплатил другую сумму", () => { const v = askNumber("Сколько отдал, " + CUR[cur], curAmt); if (v) pay(v); }],
-      ["Запланировать свою сумму", () => { const v = askNumber("Сколько отдать " + fmtDate(r.P) + ", " + CUR[cur], curAmt); if (v === null) return;
-        const w = planWeekEdit(r.P); if (l) { l.amount = v; l.kzt = Math.round(v * rateOf(cur)); } else w.lines.push({ id: uid(), personId: p.id, itemId: it ? it.id : null, amount: v, kzt: Math.round(v * rateOf(cur)), done: false }); re(); }],
-      ...(l ? [["Пусть считает сам", () => { const w = planWeekEdit(r.P); w.lines = w.lines.filter(x => x !== l); re(); }]] : []),
-      ["Приоритет долга", () => actionSheet("Приоритет: " + p.name, Object.entries(PRIORITY).map(([k, v]) => [v[0], () => { if (it) { it.priority = k; re(); } }]))]]);
+function planRe() { saveDebts(); renderPlanTab(); renderDebts(); render(); }
+function planCard(b) {
+  const P = b.P, card = el("div", { class: "card pcard" });
+  const isNow = P <= today();
+  card.append(el("button", { class: "phead", onclick: () => planHeadMenu(b) },
+    el("span", {}, el("b", { textContent: fmtDate(P) + (isNow ? " · текущая" : "") }), el("small", { textContent: "ЗП " + b.sal.src })),
+    el("span", { class: "plus", textContent: "+" + money(b.sal.v) })));
+  const rows = el("div", { class: "prows" });
+  if (b.food) rows.append(planRow({ icon: "food", title: "Еда и дорога", sub: "резерв с каждой ЗП", amount: b.food, left: b.sal.v - b.food, onclick: () => { const v = askNumber("Сколько откладывать с каждой ЗП", D().food); if (v !== null) { D().food = Math.max(0, v); planRe(); } } }));
+  for (const x of b.items) {
+    const l = x.l, k = lineKind(l), pr = prioOf(l), p = k === "debt" ? person(l.personId) : null;
+    const cur = p && p.currency && p.currency !== BASE() ? " · " + money(l.amount, p.currency) : "";
+    const r = planRow({ icon: l.done ? "check" : KIND_IC[k][0], kind: k, title: lineTitle(l), dim: l.done, left: x.left, amount: lineKZT(l),
+      sub: (l.date ? dm(l.date) + " · " : "") + (l.done ? "готово" : k === "expense" ? catName(l.cat) : k === "recur" ? "ежемесячно" : k === "save" ? "накопления" : "долг") + cur,
+      prio: pr, onprio: () => { l.prio = pr === "high" ? "normal" : pr === "normal" ? "low" : "high"; planRe(); }, onclick: () => planLineMenu(b, l), drag: true });
+    r.dataset.id = l.id; rows.append(r);
   }
+  if (b.factN) rows.append(planRow({ icon: "cart", title: "Уже потрачено", sub: b.factN + " " + plural(b.factN, "операция", "операции", "операций") + " с этой ЗП", amount: b.spent, left: b.after, dim: true }));
+  makeSortable(rows, ids => { const w = planWeekEdit(P), byId = {}; w.lines.forEach(l => byId[l.id] = l);
+    const moved = ids.map(id => byId[id]).filter(Boolean), set = new Set(moved); w.lines = [...w.lines.filter(l => !set.has(l)), ...moved]; planRe(); });
+  card.append(rows);
+  card.append(el("div", { class: "pleft" + (b.after < 0 ? " minus" : "") }, el("span", { textContent: b.after < 0 ? "Не хватает" : "Останется" }), el("b", { textContent: money(Math.abs(b.after)) })));
+  if (b.after < 0) card.append(el("div", { class: "muted", style: "font-size:13px", textContent: "Перетащи главное наверх, а то, что не влезло, — «Перенести на следующую выплату»." }));
+  if (b.sugg.length) {
+    card.append(el("div", { class: "psh", textContent: "Подсказки" }));
+    for (const s of b.sugg) card.append(planRow({ icon: KIND_IC[s.kind][0], kind: s.kind, title: s.title, amount: s.amount, sugg: true,
+      sub: s.sub + (s.cur && s.cur !== BASE() ? " · " + money(s.curAmount, s.cur) : ""),
+      onclick: () => actionSheet(s.title, [["Добавить в план", () => addSugg(P, s)], ["Добавить со своей суммой", () => { const cur = s.cur || BASE(), v = askNumber("Сумма, " + CUR[cur], s.cur ? s.curAmount : s.amount); if (v) addSugg(P, s, v); }], ["Скрыть подсказку", () => { const w = planWeekEdit(P); (w.hide || (w.hide = [])).push(s.key); planRe(); }]]),
+      onadd: () => addSugg(P, s) }));
+  }
+  card.append(el("button", { class: "ghost padd", html: ic("add") + "Добавить", onclick: () => planAddMenu(P) }));
+  return card;
+}
+function addSugg(P, s, amount) {
+  const l = { id: uid(), done: false, prio: "normal", ...s.line };
+  if (amount) { if (lineKind(l) === "debt") { const p = person(l.personId); l.amount = amount; l.kzt = Math.round(amount * rateOf(p.currency)); } else l.amount = amount; }
+  planWeekEdit(P).lines.push(l); planRe();
+}
+// строка: [≡] [иконка] название/подпись [приоритет] сумма/остаток
+function planRow(o) {
+  const [icn, bg, fg] = KIND_IC[o.kind] || KIND_IC.expense;
+  const r = el("div", { class: "li prow" + (o.dim ? " dim" : "") + (o.sugg ? " sugg" : "") });
+  if (o.drag) r.append(el("span", { class: "handle", html: ic("menu"), title: "Перетащи, чтобы поменять порядок" }));
+  r.append(el("span", { class: "av", style: o.sugg ? "" : "background:" + bg + ";color:" + fg, html: ic(o.icon) }));
+  const sub = el("span", { class: "sub" });
+  if (o.prio) sub.append(el("button", { class: "prio " + PRIO_CLS[o.prio], textContent: PRIORITY[o.prio][0], onclick: e => { e.stopPropagation(); o.onprio(); } }));
+  sub.append(o.sub);
+  r.append(el("span", { class: "tx", onclick: o.onclick }, el("b", { textContent: o.title }), sub));
+  r.append(el("span", { class: "am", onclick: o.onclick }, "−" + money(o.amount), o.left !== undefined ? el("small", { class: o.left < 0 ? "minus" : "", textContent: "ост. " + money(o.left) }) : null));
+  if (o.onadd) r.append(el("button", { class: "padd1", html: ic("add"), title: "Добавить в план", onclick: o.onadd }));
+  return r;
+}
+// перетаскивание за «≡» (палец или мышь)
+function makeSortable(box, done) {
+  box.querySelectorAll(".handle").forEach(h => {
+    h.onpointerdown = e => {
+      e.preventDefault(); const row = h.closest(".prow"); row.classList.add("dragging"); let moved = false;
+      const move = ev => {
+        const sibs = [...box.querySelectorAll(".prow[data-id]")], i = sibs.indexOf(row), prev = sibs[i - 1], next = sibs[i + 1];
+        if (prev && ev.clientY < prev.getBoundingClientRect().top + prev.offsetHeight / 2) { box.insertBefore(row, prev); moved = true; }
+        else if (next && ev.clientY > next.getBoundingClientRect().top + next.offsetHeight / 2) { box.insertBefore(next, row); moved = true; }
+      };
+      const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+        row.classList.remove("dragging"); if (moved) done([...box.querySelectorAll(".prow[data-id]")].map(x => x.dataset.id)); };
+      addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+    };
+  });
+}
+function planHeadMenu(b) {
+  const P = b.P, w = planWeekGet(P);
+  actionSheet("Выплата " + fmtDate(P), [
+    ["Своя сумма ЗП на эту выплату", () => { const v = askNumber("ЗП на " + fmtDate(P), b.sal.v); if (v !== null) { planWeekEdit(P).salary = Math.max(0, v); planRe(); } }],
+    ...(w.salary !== null && w.salary !== undefined ? [["Считать ЗП автоматически", () => { planWeekEdit(P).salary = null; planRe(); }]] : []),
+    ["Упорядочить по приоритету", () => { const ww = planWeekEdit(P), its = planItems(ww), set = new Set(its);
+      its.sort((a, c) => PRIORITY[prioOf(a)][1] - PRIORITY[prioOf(c)][1]); ww.lines = [...ww.lines.filter(l => !set.has(l)), ...its]; planRe(); }],
+    ...(b.hidden ? [["Вернуть скрытые подсказки (" + b.hidden + ")", () => { planWeekEdit(P).hide = []; planRe(); }]] : [])]);
+}
+function planAddMenu(P) {
+  const d = D(), people = d.people.filter(p => d.items.some(i => i.personId === p.id));
+  actionSheet("Добавить на " + fmtDate(P), [
+    ["Покупка или трата", () => planLineForm(P)],
+    ...(people.length ? [["Отдать долг", () => actionSheet("Кому", people.map(p => [p.name, () => {
+      const cur = p.currency || BASE(), v = askNumber("Сколько отдать " + p.name + ", " + CUR[cur]); if (!v) return;
+      planWeekEdit(P).lines.push({ id: uid(), personId: p.id, itemId: null, amount: v, kzt: Math.round(v * rateOf(cur)), done: false, prio: "normal" }); planRe(); }]))]] : []),
+    ...(goalsOrdered().length ? [["Отложить на цель", () => actionSheet("Цель", goalsOrdered().map(g => [g.title, () => {
+      const v = askNumber("Сколько отложить на «" + g.title + "»"); if (!v) return;
+      planWeekEdit(P).lines.push({ id: uid(), kind: "save", goalId: g.id, title: g.title, amount: v, done: false, prio: "low" }); planRe(); }]))]] : []),
+    ...((d.recurring || []).length ? [["Ежемесячный платёж", () => actionSheet("Платёж", d.recurring.map(r => [r.title + " · " + money(r.amount), () => {
+      planWeekEdit(P).lines.push({ id: uid(), kind: "recur", recurId: r.id, title: r.title, amount: r.amount, done: false, prio: "normal" }); planRe(); }]))]] : [])]);
+}
+// форма покупки: что, сколько, приоритет, когда (по желанию)
+function planLineForm(P, l) {
+  const st = l ? { title: l.title || "", amount: l.amount, prio: prioOf(l), date: l.date || "" } : { title: "", amount: null, prio: "normal", date: "" };
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" }), close = () => closeDialog(shade, sh);
+  shade.onclick = close;
+  const pc = el("div", { class: "chips" }), drawP = () => { pc.innerHTML = ""; for (const [k, v] of Object.entries(PRIORITY)) pc.append(el("button", { class: "chip" + (st.prio === k ? " on" : ""), textContent: v[0], onclick: () => { st.prio = k; drawP(); } })); };
+  drawP();
+  const di = el("input", { type: "date", value: st.date, min: P, max: addDays(nextPayday(P), -1), onchange: e => st.date = e.target.value });
+  const ti = el("input", { type: "text", value: st.title, placeholder: "например, кроссовки", oninput: e => st.title = e.target.value });
+  sh.append(el("div", { class: "dtitle", textContent: l ? "Изменить" : "Что купишь с ЗП " + dm(P) }),
+    el("div", { class: "form", style: "padding:0 12px" },
+      field("Что", ti), field("Сколько, " + CUR[BASE()], numInput(st.amount, "0", v => st.amount = v)),
+      el("label", { textContent: "Приоритет", style: "display:block;margin-top:8px" }), pc,
+      field("Когда (можно не указывать)", di),
+      el("div", { class: "actions", style: "margin-top:12px" },
+        el("button", { textContent: l ? "Сохранить" : "Добавить", onclick: () => {
+          if (!st.amount) { alert("Введи сумму"); return; }
+          const title = st.title.trim();
+          if (l) { Object.assign(l, { title: title || l.title, amount: st.amount, prio: st.prio, date: st.date }); if (title && l.kind === "expense" && l.cat === "unknown") l.cat = guessCat(title) || "unknown"; }
+          else planWeekEdit(P).lines.push({ id: uid(), kind: "expense", planned: true, cat: title ? guessCat(title) || "shop" : "shop", title: title || "Покупка", amount: st.amount, prio: st.prio, date: st.date, done: false });
+          close(); planRe(); } }),
+        el("button", { class: "ghost", textContent: "Отмена", onclick: close }))));
+  document.body.append(shade, sh); ti.focus();
+}
+function moveLine(P, l, to) { const w = planWeekEdit(P); w.lines = w.lines.filter(x => x !== l); if (l.date) delete l.date; planWeekEdit(to).lines.push(l); planRe(); }
+function planLineMenu(b, l) {
+  const d = D(), P = b.P, k = lineKind(l), del = () => { const w = planWeekEdit(P); w.lines = w.lines.filter(x => x !== l); planRe(); };
+  const next = nextPayday(P), common = [
+    ["Приоритет: " + PRIORITY[prioOf(l)][0], () => actionSheet("Приоритет", Object.entries(PRIORITY).map(([key, v]) => [v[0], () => { l.prio = key; planRe(); }]))],
+    ["Перенести на следующую выплату (" + dm(next) + ")", () => moveLine(P, l, next)]];
+  if (k === "debt") {
+    const p = person(l.personId) || { name: "?" }, cur = p.currency || BASE();
+    if (l.done) return actionSheet(p.name, [["Отменить оплату", () => { d.payments = d.payments.filter(x => x.id !== l.paymentId); l.done = false; delete l.paymentId; planRe(); }, "minus"]]);
+    const pay = amount => { const pid = uid(), kzt = Math.round(amount * rateOf(cur));
+      d.payments.push({ id: pid, personId: p.id, itemId: l.itemId || null, date: today(), amount, kzt, week: periodForPay(P), deduction: false, point: null });
+      Object.assign(l, { done: true, paymentId: pid, amount, kzt }); planRe(); };
+    return actionSheet(p.name + " · " + money(l.amount, cur), [["Отдал", () => pay(l.amount)],
+      ["Отдал другую сумму", () => { const v = askNumber("Сколько отдал, " + CUR[cur], l.amount); if (v) pay(v); }],
+      ["Изменить сумму", () => { const v = askNumber("Сколько отдать, " + CUR[cur], l.amount); if (v) { l.amount = v; l.kzt = Math.round(v * rateOf(cur)); planRe(); } }],
+      ...common, ["Убрать из плана", del, "minus"]]);
+  }
+  if (k === "save") {
+    const g = GOALS().find(x => x.id === l.goalId);
+    if (l.done) return actionSheet(lineTitle(l), [["Отменить", () => { if (g) g.deposits = g.deposits.filter(x => x.id !== l.depositId); l.done = false; delete l.depositId; planRe(); renderSavings(); }, "minus"]]);
+    return actionSheet(lineTitle(l), [["Отложил", () => { if (g) { const id = uid(); g.deposits.push({ id, date: today(), amount: l.amount }); l.depositId = id; } l.done = true; planRe(); renderSavings(); }],
+      ["Изменить сумму", () => { const v = askNumber("Сколько отложить", l.amount); if (v) { l.amount = v; planRe(); } }], ...common, ["Убрать из плана", del, "minus"]]);
+  }
+  if (k === "recur") return actionSheet(lineTitle(l), [[l.done ? "Ещё не оплачено" : "Оплачено", () => { l.done = !l.done; planRe(); }],
+    ["Сумма в этот раз", () => { const v = askNumber(lineTitle(l), l.amount); if (v !== null) { l.amount = Math.max(0, v); planRe(); } }], ...common, ["Убрать из плана", del, "minus"]]);
+  return actionSheet(lineTitle(l), [[l.done ? "Ещё не куплено" : "Купил", () => { l.done = !l.done; l.planned = true; planRe(); }],
+    ["Изменить", () => planLineForm(P, l)],
+    [l.cat === "unknown" ? "Указать категорию" : "Сменить категорию", () => recognizeLine(l, () => { render(); renderPlanTab(); })],
+    ...common, ["Удалить", del, "minus"]]);
 }
 
 // ежемесячные платежи (Настройки → Ежемесячные)
