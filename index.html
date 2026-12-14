@@ -400,7 +400,7 @@
   </div>
   <div class="card">
     <h2>Операции</h2>
-    <div class="actions"><button class="tonal small" id="expFromWeek">+ Трата</button><button class="ghost small" id="payFromWeek">Отдать долг</button><button class="ghost small" id="bankImport">Выписка Kaspi</button></div>
+    <div class="actions"><button class="tonal small" id="expFromWeek">+ Трата</button><button class="ghost small" id="payFromWeek">Отдать долг</button><button class="ghost small" id="bankImport">Выписка банка</button></div>
     <input type="file" id="bankFile" accept="application/pdf,.pdf" hidden>
     <div id="payFromWeekForm"></div>
     <div id="spend" style="margin-top:6px"></div>
@@ -1411,13 +1411,13 @@ const SPECIAL = { reserve: ["Еда и дорога (резерв)", "🍽", "#E
 // ---------- распознавание категории по названию траты ----------
 // 1) что человек сам выбирал раньше для такого же названия; 2) ключевые слова; иначе — «не распознано»
 const CAT_WORDS = {
-  food: ["продукт", "магнум", "magnum", "small", "смолл", "galmart", "галмарт", "анвар", "супермаркет", "маркет", "market", "гипермаркет", "кафе", "cafe", "ресторан", "кофе", "coffee", "кофейн", "бургер", "burger", "пицц", "pizza", "шаурм", "донер", "столов", "обед", "ужин", "завтрак", "еда", "glovo", "wolt", "yandex eda", "яндекс еда", "хлеб", "пекарн", "мясо", "базар", "kfc", "макдон", "starbucks", "фастфуд"],
-  transport: ["такси", "taxi", "yandex go", "яндекс go", "uber", "indrive", "индрайв", "автобус", "onay", "онай", "азс", "бензин", "заправк", "qazaq oil", "helios", "sinooil", "гелиос", "парковк", "parking", "метро", "проезд", "avtobys", "автобыс", "дорога", "автомойк", "шиномонтаж"],
+  food: ["supermarket", "kafe", "kofe", "kofeinya", "kofeynya", "restoran", "restaura", "doner", "shaurma", "catering", "food", "drinkit", "shaykhana", "plov", "bakery", "pekarnya", "продукт", "магнум", "magnum", "small", "смолл", "galmart", "галмарт", "анвар", "супермаркет", "маркет", "market", "гипермаркет", "кафе", "cafe", "ресторан", "кофе", "coffee", "кофейн", "бургер", "burger", "пицц", "pizza", "шаурм", "донер", "столов", "обед", "ужин", "завтрак", "еда", "glovo", "wolt", "yandex eda", "яндекс еда", "хлеб", "пекарн", "мясо", "базар", "kfc", "макдон", "starbucks", "фастфуд"],
+  transport: ["azs", "petrol", "compass", "fast charge", "aviata", "avia", "bilet", "такси", "taxi", "yandex go", "яндекс go", "uber", "indrive", "индрайв", "автобус", "onay", "онай", "азс", "бензин", "заправк", "qazaq oil", "helios", "sinooil", "гелиос", "парковк", "parking", "метро", "проезд", "avtobys", "автобыс", "дорога", "автомойк", "шиномонтаж"],
   home: ["аренд", "квартир", "коммунал", "кск", "жкх", "осви", "мебел", "ремонт квартир", "хозтовар"],
   phone: ["связь", "beeline", "билайн", "kcell", "tele2", "теле2", "activ", "altel", "алтел", "казахтелеком", "kazakhtelecom", "интернет", "мобильн"],
   shop: ["wildberries", "вайлдберриз", "ozon", "озон", "kaspi магазин", "одежд", "обув", "lc waikiki", "technodom", "технодом", "sulpak", "сулпак", "mechta", "мечта", "dns", "zara", "детский мир", "косметик"],
-  fun: ["кино", "kinopark", "кинопарк", "chaplin", "чаплин", "steam", "playstation", "netflix", "spotify", "youtube", "бар ", "паб", "клуб", "боулинг", "караоке", "кальян", "концерт", "театр"],
-  health: ["аптек", "apteka", "фарм", "pharm", "клиник", "врач", "стоматолог", "анализ", "лекарств", "invivo", "инвиво", "олимп", "больниц", "медцентр", "оптик"],
+  fun: ["kino", "cinema", "hotel", "кино", "kinopark", "кинопарк", "chaplin", "чаплин", "steam", "playstation", "netflix", "spotify", "youtube", "бар ", "паб", "клуб", "боулинг", "караоке", "кальян", "концерт", "театр"],
+  health: ["pharmacy", "fitness", "apteka", "аптек", "фарм", "pharm", "клиник", "врач", "стоматолог", "анализ", "лекарств", "invivo", "инвиво", "олимп", "больниц", "медцентр", "оптик"],
 };
 const normTitle = t => String(t || "").toLowerCase().replace(/[«»"'`.,()]/g, " ").replace(/\s+/g, " ").trim();
 function CATRULES() { const d = D(); if (!d.catRules) d.catRules = {}; return d.catRules; }
@@ -1782,14 +1782,20 @@ function loadPdfjs() {
   }));
 }
 // PDF → страницы → строки → куски текста слева направо
-async function pdfLines(buf) {
+// PDF → страницы → куски текста с координатами {x, y, s}
+async function pdfItems(buf) {
   const lib = await loadPdfjs(), doc = await lib.getDocument({ data: buf }).promise, pages = [];
   for (let i = 1; i <= doc.numPages; i++) {
-    const tc = await (await doc.getPage(i)).getTextContent(), rows = [];
-    for (const it of tc.items) { if (!it.str.trim()) continue; const y = it.transform[5]; let r = rows.find(r => Math.abs(r.y - y) <= 2); if (!r) rows.push(r = { y, its: [] }); r.its.push(it); }
-    pages.push(rows.sort((a, b) => b.y - a.y).map(r => r.its.sort((a, b) => a.transform[4] - b.transform[4]).map(t => t.str.trim())));
+    const tc = await (await doc.getPage(i)).getTextContent();
+    pages.push(tc.items.filter(t => t.str.trim()).map(t => ({ x: t.transform[4], y: t.transform[5], s: t.str.trim() })));
   }
   return pages;
+}
+// страница → строки (по высоте) → куски текста слева направо
+function toLines(items) {
+  const rows = [];
+  for (const it of items) { let r = rows.find(r => Math.abs(r.y - it.y) <= 2); if (!r) rows.push(r = { y: it.y, its: [] }); r.its.push(it); }
+  return rows.sort((a, b) => b.y - a.y).map(r => r.its.sort((a, b) => a.x - b.x).map(t => t.s));
 }
 const KASPI_TYPES = [
   ["own", /^(Перевод на свой|Поступление со|Transfer to your|Receipt from your|Өз шотыңыз)/i],
@@ -1800,25 +1806,63 @@ const KASPI_TYPES = [
   ["misc", /^(Разное|Others?|Əртүрлі|Әртүрлі)/i],
 ];
 function kaspiParse(pages) {
-  const ops = []; let kaspi = false;
-  for (const lines of pages) for (const parts of lines) {
-    if (/Kaspi/i.test(parts.join(" "))) kaspi = true;
+  const ops = [];
+  for (const lines of pages.map(toLines)) for (const parts of lines) {
     const m = /^(\d\d)\.(\d\d)\.(\d\d)$/.exec(parts[0] || ""), a = /^([+-])\s*([\d\s]+,\d\d)\s*₸$/.exec((parts[1] || "").trim());
     if (!m || !a || parts.length < 3) continue;
     const opText = parts[2].trim();
     ops.push({ date: "20" + m[3] + "-" + m[2] + "-" + m[1], sign: a[1], amount: Number(a[2].replace(/\s/g, "").replace(",", ".")),
-      type: (KASPI_TYPES.find(([, re]) => re.test(opText)) || ["other"])[0], details: parts.slice(3).join(" ").trim() });
+      type: (KASPI_TYPES.find(([, re]) => re.test(opText)) || ["other"])[0], currency: "KZT", details: parts.slice(3).join(" ").trim() });
   }
+  return finishOps("kaspi", ops);
+}
+// Фридом Банк: в таблице строка переносится на несколько линий, поэтому собираем строки по промежуткам между ними
+const FREEDOM_TYPES = [["purchase", /^(Покупка|Сумма в обработке)/i], ["payment", /^Платеж$/i], ["misc", /^(Платеж по кредиту|Погашение|Овердрафт|Другое)/i],
+  ["transfer", /^Перевод/i], ["topup", /^Пополнение/i], ["cash", /^Снятие/i]];
+function freedomParse(pages) {
+  const ops = [];
+  for (const items of pages) {
+    const head = items.find(t => t.s === "Дата" && items.some(u => Math.abs(u.y - t.y) < 3 && u.s === "Детали"));
+    if (!head) continue;
+    const col = n => (items.find(u => Math.abs(u.y - head.y) < 3 && u.s === n) || {}).x;
+    const xSum = col("Сумма"), xCur = col("Валюта"), xOp = col("Операция"), xDet = col("Детали");
+    if ([xSum, xCur, xOp, xDet].some(x => x == null)) continue;
+    const opEdge = (xOp + xDet) / 2 - 20;
+    const anchors = items.filter(t => t.y < head.y - 3 && t.x < xSum - 40 && /^\d\d\.\d\d\.\d{4}$/.test(t.s));
+    if (!anchors.length) continue;
+    const low = Math.min(...anchors.map(a => a.y)) - 30;
+    const body = items.filter(t => t.y < head.y - 3 && t.y > low).sort((a, b) => b.y - a.y);
+    const blocks = []; let cur = null;
+    for (const t of body) { if (!cur || cur.minY - t.y > 16) blocks.push(cur = { its: [], minY: t.y }); cur.its.push(t); cur.minY = Math.min(cur.minY, t.y); }
+    for (const b of blocks) {
+      const as = b.its.filter(t => anchors.includes(t)); if (as.length !== 1) continue;
+      const its = b.its.filter(t => t !== as[0]);
+      const text = f => its.filter(f).sort((p, q) => q.y - p.y || p.x - q.x).map(t => t.s).join(" ").replace(/\s+/g, " ").trim();
+      const amt = text(t => t.x < xCur - 10), cr = text(t => t.x >= xCur - 10 && t.x < xOp - 25), op = text(t => t.x >= xOp - 25 && t.x < opEdge), det = text(t => t.x >= opEdge);
+      const m = /^([+-])\s*([\d,]+\.\d\d)/.exec(amt), d = as[0].s.split(".");
+      if (!m) continue;
+      let type = (FREEDOM_TYPES.find(([, re]) => re.test(op)) || ["other"])[0];
+      if (type === "transfer" && /Перевод валюты Freedom на счет|на свой счет/i.test(det)) type = "own";
+      const details = det.replace(/\.?\s*Комиссия:.*$/i, "").replace(/\s*\.?\s*Безвозмездный перевод/i, "").replace(/\s+KZ$/, "").trim();
+      ops.push({ date: d[2] + "-" + d[1] + "-" + d[0], sign: m[1], amount: Number(m[2].replace(/,/g, "")), type, details,
+        currency: /USD/.test(cr) ? "USD" : /EUR/.test(cr) ? "EUR" : /RUB/.test(cr) ? "RUB" : "KZT" });
+    }
+  }
+  return finishOps("freedom", ops);
+}
+function finishOps(bank, ops) {
   // ключ операции не зависит от языка выписки: дата, знак, сумма, вид и номер среди одинаковых
   const seen = {};
-  for (const o of ops) { const k = [o.date, o.sign, o.amount, o.type].join("|"); seen[k] = (seen[k] || 0) + 1; o.key = "kaspi|" + k + "|" + seen[k]; }
-  // возвраты (покупка со знаком «+») убирают такую же покупку
+  for (const o of ops) { const k = [o.date, o.sign, o.amount, o.type].join("|"); seen[k] = (seen[k] || 0) + 1; o.key = bank + "|" + k + "|" + seen[k]; }
+  // возвраты (покупка со знаком «+») убирают такую же покупку (сначала с тем же названием, иначе любую на ту же сумму)
   for (const r of ops.filter(o => o.type === "purchase" && o.sign === "+")) {
-    const p = ops.find(o => o.type === "purchase" && o.sign === "-" && !o.refunded && o.amount === r.amount && o.details === r.details && o.date <= r.date);
+    const cands = ops.filter(o => o.type === "purchase" && o.sign === "-" && !o.refunded && o.amount === r.amount && o.date <= r.date);
+    const p = cands.find(o => o.details === r.details) || cands[0];
     if (p) p.refunded = true;
   }
-  return { kaspi, ops };
+  return ops;
 }
+const BANKS = { kaspi: ["Kaspi Gold", /Kaspi/i, kaspiParse], freedom: ["Фридом Банк", /Фридом Банк|Freedom Bank|bankffin/i, freedomParse] };
 function plural(n, one, few, many) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? few : many; }
 // трата с даты d попадает в период, в который входит эта дата (как и трата, добавленная вручную)
 function payForDate(d) { const k = periodStart(d); return { k, P: payDate(k) }; }
@@ -1826,17 +1870,20 @@ function importedKeys() { const s = new Set(); for (const w of Object.values(PL(
 document.getElementById("bankImport").onclick = () => document.getElementById("bankFile").click();
 document.getElementById("bankFile").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  let res;
-  try { res = kaspiParse(await pdfLines(new Uint8Array(await f.arrayBuffer()))); }
-  catch (err) { alert(err.message && err.message.includes("PDF") ? err.message : "Не получилось прочитать файл. Нужна выписка Kaspi Gold в PDF."); return; }
-  if (!res.kaspi || !res.ops.length) { alert("Не нашли операций. Пока понимаем только выписку Kaspi Gold в PDF (Kaspi → Kaspi Gold → Выписка) на русском, казахском или английском."); return; }
-  bankImportDialog(res.ops);
+  let pages;
+  try { pages = await pdfItems(new Uint8Array(await f.arrayBuffer())); }
+  catch (err) { alert(err.message && err.message.includes("PDF") ? err.message : "Не получилось прочитать файл. Нужна выписка банка в PDF."); return; }
+  const first = pages.slice(0, 2).flat().map(t => t.s).join(" ");
+  const bank = Object.keys(BANKS).find(k => BANKS[k][1].test(first));
+  const ops = bank ? BANKS[bank][2](pages) : [];
+  if (!ops.length) { alert("Не нашли операций. Пока понимаем выписки в PDF: Kaspi Gold (русский, казахский, английский) и Фридом Банк."); return; }
+  bankImportDialog(ops, BANKS[bank][0]);
 };
-function bankImportDialog(all) {
+function bankImportDialog(all, bankName) {
   const from = oldestKept(), to = today(), have = importedKeys();
-  const inRange = all.filter(o => o.sign === "-" && !o.refunded && ["purchase", "transfer", "cash", "misc"].includes(o.type) && payForDate(o.date).k >= from && o.date <= to);
+  const inRange = all.filter(o => o.sign === "-" && !o.refunded && ["purchase", "payment", "transfer", "cash", "misc"].includes(o.type) && payForDate(o.date).k >= from && o.date <= to);
   const fresh = inRange.filter(o => !have.has(o.key)), dup = inRange.length - fresh.length;
-  const groups = [["purchase", "Покупки", true], ["misc", "Разное (комиссии банка и т. п.)", true], ["transfer", "Переводы людям", false], ["cash", "Снятие наличных", false]];
+  const groups = [["purchase", "Покупки", true], ["payment", "Платежи (билеты, QR, услуги)", true], ["misc", "Разное (комиссии банка и т. п.)", true], ["transfer", "Переводы людям", false], ["cash", "Снятие наличных", false]];
   const on = Object.fromEntries(groups.map(([k, , d]) => [k, d]));
   const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" }), close = () => closeDialog(shade, sh);
   const btn = el("button", { style: "width:100%" });
@@ -1847,25 +1894,24 @@ function bankImportDialog(all) {
   for (const [k, name] of groups) {
     const list = fresh.filter(o => o.type === k); if (!list.length) continue;
     const cb = el("input", { type: "checkbox", checked: on[k], onchange: () => { on[k] = cb.checked; count(); } });
-    body.append(el("label", { class: "check" }, cb, " " + name + ": " + list.length + " на " + money(list.reduce((s, o) => s + o.amount, 0), "KZT")));
+    body.append(el("label", { class: "check" }, cb, " " + name + ": " + list.length + " на " + money(list.reduce((s, o) => s + toBase(o.amount, o.currency), 0))));
   }
   if (dup) body.append(el("div", { class: "muted", textContent: "Уже добавлено раньше и пропущено: " + dup }));
   body.append(el("div", { class: "muted", style: "font-size:13px", textContent: "Пополнения, возвраты и переводы между своими счетами не добавляются. Выписка разбирается на телефоне и никуда не отправляется." }));
   btn.onclick = () => {
     const pick = fresh.filter(o => on[o.type]); let unk = 0;
-    const kzt = a => BASE() === "KZT" ? a : Math.round(a * rateOf("KZT") * 100) / 100;
     for (const o of pick) {
-      const title = o.type === "cash" ? "Снятие наличных" + (o.details ? " · " + o.details : "") : o.details || "Операция Kaspi";
+      const title = o.type === "cash" ? "Снятие наличных" + (o.details ? " · " + o.details : "") : o.details || "Операция " + bankName;
       const cat = o.type === "cash" ? "other" : guessCat(o.details) || "unknown";
       if (cat === "unknown") unk++;
-      planWeekEdit(payForDate(o.date).P).lines.push({ id: uid(), kind: "expense", cat, title, amount: kzt(o.amount), done: true, date: o.date, bank: o.key });
+      planWeekEdit(payForDate(o.date).P).lines.push({ id: uid(), kind: "expense", cat, title, amount: Math.round(toBase(o.amount, o.currency) * 100) / 100, done: true, date: o.date, bank: o.key });
     }
     saveDebts(); close(); render(); renderDebts();
     alert("Добавлено: " + pick.length + "." + (unk ? " Не распознали " + unk + " — можно разметить в «Расходах», когда будет время." : ""));
   };
   count();
   body.append(btn, el("button", { class: "text", textContent: "Отмена", onclick: close }));
-  sh.append(el("div", { class: "dtitle", textContent: "Выписка Kaspi Gold" }), body);
+  sh.append(el("div", { class: "dtitle", textContent: "Выписка: " + bankName }), body);
   shade.onclick = close; document.body.append(shade, sh);
 }
 
