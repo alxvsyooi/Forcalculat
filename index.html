@@ -576,7 +576,11 @@
 </div>
 <div class="card">
   <h2>Резервная копия</h2>
-  <div class="muted" style="margin-bottom:8px">Сохранить все данные в файл или загрузить из файла.</div>
+  <div id="srvBackup">
+    <div class="muted" style="margin-bottom:8px">Сервер сам сохраняет копии твоих данных: каждый час (последние 2 суток) и каждый день (последние 30 дней).</div>
+    <button class="ghost" id="restoreBtn" style="width:100%;margin-bottom:12px">Вернуть данные из копии</button>
+  </div>
+  <div class="muted" style="margin-bottom:8px">Ещё можно сохранить все данные в файл или загрузить из файла.</div>
   <div class="actions">
     <button class="ghost" id="export">Сохранить файл</button>
     <button class="ghost" id="importBtn">Загрузить файл</button>
@@ -928,7 +932,7 @@ function render() {
     if (needsHours(c.type)) g.append(field("Часы", numInput(s.hours, "0", v => { s.hours = v; save(); upd(); })));
     g.append(field(SET().extraLabel + " (платил сам), " + CUR[cur], numInput(s.courier, "0", v => { s.courier = v || 0; save(); upd(); })));
     g.style.marginTop = "8px";
-    const det = el("details", { class: "shift" });
+    const det = el("details", { class: "shift", "data-id": s.id });
     if (openShifts.has(s.id)) det.open = true;
     det.ontoggle = () => det.open ? openShifts.add(s.id) : openShifts.delete(s.id);
     det.append(el("summary", {}, head, amt),
@@ -949,7 +953,7 @@ function render() {
       field("Сумма, " + CUR[(person(a.personId) || {}).currency || BASE()], numInput(a.amount, "0", v => { a.amount = v || 0; head.querySelector("b").textContent = money(a.amount, (person(a.personId) || {}).currency); saveDebts(); renderTotals(); }))
     );
     g.style.marginTop = "8px";
-    ab.append(el("div", { class: "item" },
+    ab.append(el("div", { class: "item", "data-id": a.id },
       el("div", { class: "row" }, head, delBtn("Удалить аванс?", () => { D().items = D().items.filter(x => x !== a); saveDebts(); render(); })), g));
   }
   renderTotals();
@@ -2232,10 +2236,18 @@ const QUICK = {
 };
 document.querySelectorAll(".act").forEach(b => b.onclick = () => {
   const [sec, btn] = QUICK[b.dataset.act];
-  showSection(sec);
+  // уже на нужной вкладке — не перерисовываем и не прыгаем наверх, просто добавляем
+  if (section === sec) closeSheet(); else showSection(sec);
+  const box = document.getElementById("sec-" + sec), ids = () => new Set([...box.querySelectorAll("[data-id]")].map(e => e.dataset.id)), before = ids();
   document.getElementById(btn).click();
-  // прокрутить к появившейся форме
-  setTimeout(() => { const f = document.querySelector("#sec-" + sec + " .form, #sec-" + sec + " details[open].shift"); if (f) f.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50);
+  // прокрутить к тому, что появилось (новая смена, новый аванс или форма), и поставить курсор в первое поле
+  setTimeout(() => {
+    const nid = [...ids()].find(id => !before.has(id));
+    const f = nid ? box.querySelector('[data-id="' + nid + '"]') : box.querySelector(".form, details[open].shift");
+    if (!f) return;
+    f.scrollIntoView({ block: "center", behavior: "smooth" });
+    const inp = f.querySelector("input[type=number], input[type=text]"); if (inp) inp.focus({ preventScroll: true });
+  }, 50);
 });
 
 // ---------- окошко периода ----------
@@ -2283,10 +2295,30 @@ document.getElementById("periodMain").onclick = () => {
   drop.hidden = false;
 };
 document.addEventListener("click", e => { if (!document.getElementById("periodBox").contains(e.target)) closeDrop(); });
-// свайп влево закрывает меню
-{ let x0 = null; const dr = document.getElementById("drawer");
-  dr.addEventListener("touchstart", e => x0 = e.touches[0].clientX, { passive: true });
-  dr.addEventListener("touchend", e => { if (x0 !== null && x0 - e.changedTouches[0].clientX > 60) closeMenu(); x0 = null; }); }
+// меню свайпом: от левого края вправо — открыть, влево — закрыть; меню едет за пальцем
+{ const dr = document.getElementById("drawer"), sh = document.getElementById("shade"), EDGE = 24;
+  let g = null; // { x0, y0, open, w, dx, on }
+  const isOpen = () => dr.classList.contains("open");
+  const blocked = () => document.getElementById("appView").hidden || document.querySelector(".msheet, .mshade") || document.getElementById("sheet").classList.contains("open");
+  document.addEventListener("touchstart", e => {
+    const t = e.touches[0]; g = null; if (e.touches.length > 1 || blocked()) return;
+    if (isOpen() || t.clientX <= EDGE) g = { x0: t.clientX, y0: t.clientY, open: isOpen(), w: dr.offsetWidth, dx: 0, on: false };
+  }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (!g) return; const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+    if (!g.on) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; if (Math.abs(dy) > Math.abs(dx) || (g.open ? dx > 0 : dx < 0)) { g = null; return; }
+      g.on = true; dr.style.transition = "none"; sh.hidden = false; }
+    e.preventDefault(); g.dx = dx;
+    const pos = g.open ? Math.min(0, dx) : Math.min(0, dx - g.w); // 0 — открыто, -w — закрыто
+    dr.style.transform = "translateX(" + pos + "px)"; sh.style.opacity = 1 + pos / g.w;
+  }, { passive: false });
+  document.addEventListener("touchend", () => {
+    if (!g || !g.on) { g = null; return; }
+    const open = g.open ? g.dx > -g.w / 3 : g.dx > g.w / 3; g = null;
+    dr.style.transition = dr.style.transform = sh.style.opacity = "";
+    open ? openMenu() : closeMenu();
+  });
+  document.addEventListener("touchcancel", () => { if (g && g.on) { dr.style.transition = dr.style.transform = sh.style.opacity = ""; g.open ? openMenu() : closeMenu(); } g = null; }); }
 
 // ================= УВЕДОМЛЕНИЯ =================
 // Считаются из данных при каждом открытии; «прочитано» хранится на устройстве.
@@ -2789,12 +2821,33 @@ document.getElementById("export").onclick = () => {
   const a = el("a", { href: URL.createObjectURL(blob), download: "zarplata-" + today() + ".json" }); a.click();
 };
 document.getElementById("importBtn").onclick = () => document.getElementById("importFile").click();
+// восстановление из копии на сервере
+document.getElementById("restoreBtn").onclick = async () => {
+  const r = await request("GET", "api/backups");
+  if (r.status !== 200) { alert("Не удалось получить список копий. Проверь интернет."); return; }
+  if (!r.json.length) { alert("Копий пока нет — они появятся после первых изменений."); return; }
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" }), close = () => closeDialog(shade, sh);
+  shade.onclick = close;
+  const when = t => { const d = new Date(t); return fmtDate(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0")) + " " + d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); };
+  const KIND = { hour: "", day: "дневная", restore: "до восстановления" };
+  sh.append(el("div", { class: "dtitle", textContent: "Вернуть данные" }),
+    el("div", { class: "muted", style: "padding:0 12px 8px", textContent: "Выбери, на какой момент вернуть. Текущие данные тоже сохранятся в копию — передумаешь, вернёшь обратно." }));
+  for (const b of r.json) sh.append(el("button", { class: "act", style: "flex-direction:column;align-items:flex-start;gap:0", onclick: async () => {
+      if (!confirm("Вернуть все данные к состоянию на " + when(b.at) + "? На всех устройствах.")) return;
+      const x = await request("POST", "api/backups/restore", { id: b.id });
+      if (x.status !== 200) { alert((x.json && x.json.error) || "Не получилось"); return; }
+      close(); await doSync(); render(); renderDebts(); renderNav(); alert("Данные возвращены на " + when(b.at));
+    } }, el("b", { textContent: when(b.at) + (KIND[b.kind] ? " · " + KIND[b.kind] : "") }),
+    el("span", { class: "muted", style: "font-size:13px", textContent: [[b.shifts, "смена", "смены", "смен"], [b.people, "человек", "человека", "человек"], [b.debts, "долг", "долга", "долгов"], [b.lines, "строка плана", "строки плана", "строк плана"]].map(([n, ...w]) => n + " " + plural(n, ...w)).join(" · ") })));
+  sh.append(el("button", { class: "text", textContent: "Отмена", onclick: close }));
+  document.body.append(shade, sh);
+};
 document.getElementById("importFile").onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   f.text().then(t => {
     try { const d = JSON.parse(t); if (!d.weeks) throw 0;
       if (confirm("Заменить текущие данные данными из файла?")) {
-        data = d; for (const w of Object.values(data.weeks)) w.updatedAt = Date.now();
+        data = d; data.restoredAt = Date.now(); for (const w of Object.values(data.weeks)) w.updatedAt = Date.now();
         if (!data.debts) data.debts = emptyDebts();
         migrateAdvances(); data.debts.updatedAt = Date.now();
         store(); scheduleSync(); render(); renderDebts(); }
@@ -2833,7 +2886,12 @@ function scheduleSync() { if (!auth) return; clearTimeout(syncTimer); syncTimer 
 
 // По каждой неделе и по блоку долгов берём ту версию, что изменена позже
 function merge(local, remote) {
+  // восстановили из копии (или загрузили файл) — более свежая копия целиком заменяет данные, без слияния
+  const lr = local.restoredAt || 0, rr = remote.restoredAt || 0;
+  if (rr > lr) return { merged: JSON.parse(JSON.stringify(remote)), fromServer: true };
+  if (lr > rr) return { merged: local, fromServer: false };
   const out = { weeks: {} };
+  if (lr) out.restoredAt = lr;
   let fromServer = false;
   const rw = remote.weeks || {};
   for (const k of new Set([...Object.keys(local.weeks), ...Object.keys(rw)])) {
@@ -3218,7 +3276,7 @@ function renderAccount() {
   document.getElementById("drawerAva").textContent = (auth.login[0] || "?").toUpperCase();
   document.getElementById("accLogin").textContent = auth.guest ? "Гость" : auth.login + (auth.temp ? " (чужое устройство)" : "");
   document.getElementById("drawerLogin").textContent = auth.guest ? "Гость" : auth.login;
-  document.getElementById("guestNote").hidden = !auth.guest;
+  document.getElementById("guestNote").hidden = !auth.guest; document.getElementById("srvBackup").hidden = !!auth.guest;
   for (const id of ["syncNow", "passBtn"]) document.getElementById(id).hidden = !!auth.guest;
   renderCurrencyPickers();
   document.getElementById("accSecurity").hidden = auth.temp;
