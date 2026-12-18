@@ -82,10 +82,10 @@ function saveData(login, obj) { snapshot(login); writeJSON(userFile(login), obj)
 
 // ---------- резервные копии ----------
 // Перед записью данных пользователя сохраняем копию того, что было:
-// первая запись за час → «ГГГГ-ММ-ДД_ЧЧ» (храним 48), первая за день → «ГГГГ-ММ-ДД» (храним 30),
-// перед восстановлением из копии → «restore-<время>» (храним 10). Время — по Астане.
+// первая запись за день → «ГГГГ-ММ-ДД» (храним 7 дней), перед восстановлением из копии → «restore-<время>» (храним 3).
+// Часовых копий больше нет — старые удаляются. Время — по Астане.
 const BACKUP_DIR = path.join(DATA_DIR, "backups");
-const KEEP = { hour: 48, day: 30, restore: 10 };
+const KEEP = { hour: 0, day: 7, restore: 3 };
 const backupDir = login => path.join(BACKUP_DIR, sha(login.toLowerCase()));
 const astanaStamp = () => new Date(Date.now() + 5 * 3600e3).toISOString(); // 2026-12-18T07:31:00.000Z (по Астане)
 const backupKind = name => name.startsWith("restore-") ? "restore" : name.includes("_") ? "hour" : "day";
@@ -93,7 +93,7 @@ function snapshot(login, force) {
   try {
     const src = userFile(login); if (!fs.existsSync(src)) return;
     const dir = backupDir(login); fs.mkdirSync(dir, { recursive: true });
-    const st = astanaStamp(), day = st.slice(0, 10), names = force ? ["restore-" + Date.now()] : [day, day + "_" + st.slice(11, 13)];
+    const st = astanaStamp(), day = st.slice(0, 10), names = force ? ["restore-" + Date.now()] : [day];
     for (const n of names) { const f = path.join(dir, n + ".json"); if (!fs.existsSync(f)) fs.copyFileSync(src, f); }
     const all = fs.readdirSync(dir).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
     for (const kind of Object.keys(KEEP)) {

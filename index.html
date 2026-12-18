@@ -577,7 +577,7 @@
 <div class="card">
   <h2>Резервная копия</h2>
   <div id="srvBackup">
-    <div class="muted" style="margin-bottom:8px">Сервер сам сохраняет копии твоих данных: каждый час (последние 2 суток) и каждый день (последние 30 дней).</div>
+    <div class="muted" style="margin-bottom:8px">Сервер сам сохраняет копию твоих данных раз в день и хранит последние 7 дней.</div>
     <button class="ghost" id="restoreBtn" style="width:100%;margin-bottom:12px">Вернуть данные из копии</button>
   </div>
   <div class="muted" style="margin-bottom:8px">Ещё можно сохранить все данные в файл или загрузить из файла.</div>
@@ -2829,7 +2829,7 @@ document.getElementById("restoreBtn").onclick = async () => {
   const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" }), close = () => closeDialog(shade, sh);
   shade.onclick = close;
   const when = t => { const d = new Date(t); return fmtDate(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0")) + " " + d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); };
-  const KIND = { hour: "", day: "дневная", restore: "до восстановления" };
+  const KIND = { hour: "", day: "", restore: "до восстановления" };
   sh.append(el("div", { class: "dtitle", textContent: "Вернуть данные" }),
     el("div", { class: "muted", style: "padding:0 12px 8px", textContent: "Выбери, на какой момент вернуть. Текущие данные тоже сохранятся в копию — передумаешь, вернёшь обратно." }));
   for (const b of r.json) sh.append(el("button", { class: "act", style: "flex-direction:column;align-items:flex-start;gap:0", onclick: async () => {
