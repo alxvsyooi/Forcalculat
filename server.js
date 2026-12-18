@@ -78,7 +78,47 @@ function clientIp(req) { return String(req.headers["x-forwarded-for"] || req.soc
 
 // ---------- данные пользователя ----------
 function loadData(login) { return readJSON(userFile(login), { rev: 0, data: { weeks: {} } }); }
-function saveData(login, obj) { writeJSON(userFile(login), obj); }
+function saveData(login, obj) { snapshot(login); writeJSON(userFile(login), obj); }
+
+// ---------- резервные копии ----------
+// Перед записью данных пользователя сохраняем копию того, что было:
+// первая запись за час → «ГГГГ-ММ-ДД_ЧЧ» (храним 48), первая за день → «ГГГГ-ММ-ДД» (храним 30),
+// перед восстановлением из копии → «restore-<время>» (храним 10). Время — по Астане.
+const BACKUP_DIR = path.join(DATA_DIR, "backups");
+const KEEP = { hour: 48, day: 30, restore: 10 };
+const backupDir = login => path.join(BACKUP_DIR, sha(login.toLowerCase()));
+const astanaStamp = () => new Date(Date.now() + 5 * 3600e3).toISOString(); // 2026-12-18T07:31:00.000Z (по Астане)
+const backupKind = name => name.startsWith("restore-") ? "restore" : name.includes("_") ? "hour" : "day";
+function snapshot(login, force) {
+  try {
+    const src = userFile(login); if (!fs.existsSync(src)) return;
+    const dir = backupDir(login); fs.mkdirSync(dir, { recursive: true });
+    const st = astanaStamp(), day = st.slice(0, 10), names = force ? ["restore-" + Date.now()] : [day, day + "_" + st.slice(11, 13)];
+    for (const n of names) { const f = path.join(dir, n + ".json"); if (!fs.existsSync(f)) fs.copyFileSync(src, f); }
+    const all = fs.readdirSync(dir).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
+    for (const kind of Object.keys(KEEP)) {
+      const list = all.filter(n => backupKind(n) === kind).sort((a, b) => kind === "restore" ? Number(b.slice(8)) - Number(a.slice(8)) : b.localeCompare(a));
+      for (const n of list.slice(KEEP[kind])) fs.unlinkSync(path.join(dir, n + ".json"));
+    }
+  } catch (e) { console.log("Резервная копия не сохранилась:", e.message); }
+}
+// краткое описание копии, чтобы было понятно, что внутри
+function backupInfo(file) {
+  const j = readJSON(file, null), d = (j && j.data) || {}, debts = d.debts || {};
+  let shifts = 0; for (const w of Object.values(d.weeks || {})) shifts += (w.shifts || []).length;
+  let lines = 0; for (const w of Object.values((debts.plan || {}).weeks || {})) lines += (w.lines || []).length;
+  return { shifts, people: (debts.people || []).length, debts: (debts.items || []).length, lines };
+}
+// раз в день — копия списка аккаунтов (30 дней)
+function snapshotAccounts() {
+  try {
+    if (!fs.existsSync(USERS_FILE)) return;
+    const dir = path.join(BACKUP_DIR, "_accounts"); fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, astanaStamp().slice(0, 10) + ".json"); if (!fs.existsSync(f)) fs.copyFileSync(USERS_FILE, f);
+    for (const n of fs.readdirSync(dir).sort().reverse().slice(30)) fs.unlinkSync(path.join(dir, n));
+  } catch (e) { console.log("Копия аккаунтов не сохранилась:", e.message); }
+}
+snapshotAccounts(); setInterval(snapshotAccounts, 3600e3);
 
 // Перенос данных старой синхронизации (по паролю) в новый аккаунт
 function claimLegacy(login, legacyPassword) {
@@ -407,12 +447,34 @@ function api(req, res, url) {
     send(res, 200, { ok: true });
   });
 
+  if (url === "/api/backups" && req.method === "GET") {
+    const dir = backupDir(s.login), out = [];
+    if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) if (f.endsWith(".json")) {
+      const file = path.join(dir, f);
+      out.push({ id: f.slice(0, -5), kind: backupKind(f), at: fs.statSync(file).mtimeMs, ...backupInfo(file) });
+    }
+    return send(res, 200, out.sort((a, b) => b.at - a.at));
+  }
+  if (url === "/api/backups/restore" && req.method === "POST") return readBody(req, b => {
+    const id = String((b && b.id) || "");
+    if (!/^(\d{4}-\d\d-\d\d(_\d\d)?|restore-\d+)$/.test(id)) return send(res, 400, { error: "Нет такой копии" });
+    const old = readJSON(path.join(backupDir(s.login), id + ".json"), null);
+    if (!old || !old.data) return send(res, 404, { error: "Нет такой копии" });
+    snapshot(s.login, true); // текущее состояние тоже сохраняем — можно будет вернуть
+    const cur = loadData(s.login);
+    // restoredAt — сигнал устройствам заменить свои данные этой копией, а не сливать
+    const next = { rev: cur.rev + 1, data: { ...old.data, restoredAt: Date.now() }, siriAt: cur.siriAt };
+    writeJSON(userFile(s.login), next);
+    send(res, 200, { rev: next.rev });
+  });
+
   if (url === "/api/data") {
     if (req.method === "GET") return send(res, 200, loadData(s.login));
     if (req.method === "PUT") return readBody(req, msg => {
       if (!msg || !msg.data || typeof msg.data.weeks !== "object") return send(res, 400, { error: "Нет данных" });
       const cur = loadData(s.login);
       if (msg.baseRev !== cur.rev) return send(res, 409, cur); // кто-то успел записать раньше
+      if ((cur.data.restoredAt || 0) > (msg.data.restoredAt || 0)) return send(res, 409, cur); // устройство ещё не знает о восстановлении из копии
       if (!msg.data.debts && cur.data.debts) msg.data.debts = cur.data.debts;
       const next = { rev: cur.rev + 1, data: msg.data, siriAt: cur.siriAt };
       saveData(s.login, next);
