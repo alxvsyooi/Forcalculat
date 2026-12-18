@@ -2283,10 +2283,30 @@ document.getElementById("periodMain").onclick = () => {
   drop.hidden = false;
 };
 document.addEventListener("click", e => { if (!document.getElementById("periodBox").contains(e.target)) closeDrop(); });
-// свайп влево закрывает меню
-{ let x0 = null; const dr = document.getElementById("drawer");
-  dr.addEventListener("touchstart", e => x0 = e.touches[0].clientX, { passive: true });
-  dr.addEventListener("touchend", e => { if (x0 !== null && x0 - e.changedTouches[0].clientX > 60) closeMenu(); x0 = null; }); }
+// меню свайпом: от левого края вправо — открыть, влево — закрыть; меню едет за пальцем
+{ const dr = document.getElementById("drawer"), sh = document.getElementById("shade"), EDGE = 24;
+  let g = null; // { x0, y0, open, w, dx, on }
+  const isOpen = () => dr.classList.contains("open");
+  const blocked = () => document.getElementById("appView").hidden || document.querySelector(".msheet, .mshade") || document.getElementById("sheet").classList.contains("open");
+  document.addEventListener("touchstart", e => {
+    const t = e.touches[0]; g = null; if (e.touches.length > 1 || blocked()) return;
+    if (isOpen() || t.clientX <= EDGE) g = { x0: t.clientX, y0: t.clientY, open: isOpen(), w: dr.offsetWidth, dx: 0, on: false };
+  }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (!g) return; const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+    if (!g.on) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; if (Math.abs(dy) > Math.abs(dx) || (g.open ? dx > 0 : dx < 0)) { g = null; return; }
+      g.on = true; dr.style.transition = "none"; sh.hidden = false; }
+    e.preventDefault(); g.dx = dx;
+    const pos = g.open ? Math.min(0, dx) : Math.min(0, dx - g.w); // 0 — открыто, -w — закрыто
+    dr.style.transform = "translateX(" + pos + "px)"; sh.style.opacity = 1 + pos / g.w;
+  }, { passive: false });
+  document.addEventListener("touchend", () => {
+    if (!g || !g.on) { g = null; return; }
+    const open = g.open ? g.dx > -g.w / 3 : g.dx > g.w / 3; g = null;
+    dr.style.transition = dr.style.transform = sh.style.opacity = "";
+    open ? openMenu() : closeMenu();
+  });
+  document.addEventListener("touchcancel", () => { if (g && g.on) { dr.style.transition = dr.style.transform = sh.style.opacity = ""; g.open ? openMenu() : closeMenu(); } g = null; }); }
 
 // ================= УВЕДОМЛЕНИЯ =================
 // Считаются из данных при каждом открытии; «прочитано» хранится на устройстве.
