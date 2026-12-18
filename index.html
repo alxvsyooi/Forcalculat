@@ -493,6 +493,7 @@
 <section id="sec-notifications" class="sec" hidden>
   <div class="card">
     <div class="row"><h2>Уведомления</h2><button class="ghost small" id="readAll">Прочитать всё</button></div>
+    <div id="pushBanner" class="warnbox" hidden style="margin:8px 0 4px"></div>
     <div id="notifList"></div>
   </div>
 </section>
@@ -577,7 +578,7 @@
 <div class="card">
   <h2>Резервная копия</h2>
   <div id="srvBackup">
-    <div class="muted" style="margin-bottom:8px">Сервер сам сохраняет копии твоих данных: каждый час (последние 2 суток) и каждый день (последние 30 дней).</div>
+    <div class="muted" style="margin-bottom:8px">Сервер сам сохраняет копию твоих данных раз в день и хранит последние 7 дней.</div>
     <button class="ghost" id="restoreBtn" style="width:100%;margin-bottom:12px">Вернуть данные из копии</button>
   </div>
   <div class="muted" style="margin-bottom:8px">Ещё можно сохранить все данные в файл или загрузить из файла.</div>
@@ -2384,7 +2385,29 @@ function updateBadge() {
   const read = readSet(), cnt = computeNotifs().filter(x => !read.has(x.id)).length;
   for (const id of ["bellBadge", "menuBadge"]) { const b = document.getElementById(id); b.hidden = !cnt; b.textContent = cnt; }
 }
+// плашка: есть ли доступ к уведомлениям на этом устройстве
+async function pushPerm() {
+  if (LNx()) { try { const p = await LNx().checkPermissions(); return p.display === "granted" ? "granted" : p.display === "denied" ? "denied" : "default"; } catch (e) { return "unknown"; } }
+  if (isIOS && !standalone()) return "ios-browser";
+  if (!webPushOK()) return "unsupported";
+  return Notification.permission;
+}
+async function renderPushBanner() {
+  const b = document.getElementById("pushBanner"); if (!b || !auth) return;
+  const perm = await pushPerm(), on = NOTIFY().push;
+  const turnOn = el("button", { style: "width:100%;margin-top:10px", onclick: async () => { NOTIFY().push = true; saveDebts(); await pushChanged(); renderPushBanner(); } });
+  let text = "", btn = null;
+  if (auth.guest && !NATIVE) text = "Пуши на сайте приходят через сервер — для них нужен аккаунт. Создай его в «Профиле».";
+  else if (perm === "ios-browser") text = "Чтобы получать пуши на айфоне, добавь сайт на экран «Домой»: Safari → «Поделиться» → «На экран Домой», открой его оттуда и разреши уведомления.";
+  else if (perm === "unsupported") text = "Этот браузер не умеет присылать уведомления — напоминания будут только здесь, в списке.";
+  else if (perm === "denied") text = NATIVE ? "Уведомления запрещены. Разреши их в настройках телефона: Настройки → Зарплата → Уведомления." : "Уведомления для сайта запрещены. Разреши их в настройках браузера (значок замка в адресной строке → Уведомления) или телефона.";
+  else if (perm !== "granted") { text = "Нужно дать доступ к уведомлениям, иначе напоминания о долгах, платежах и отчётах не придут на телефон."; btn = turnOn; btn.textContent = "Разрешить уведомления"; }
+  else if (!on) { text = "Пуши на телефон выключены."; btn = turnOn; btn.textContent = "Включить пуши"; }
+  b.innerHTML = ""; b.hidden = !text; if (text) b.append(text, btn || "");
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && section === "notifications") renderPushBanner(); });
 function renderNotifs() {
+  renderPushBanner();
   const box = document.getElementById("notifList"); box.innerHTML = "";
   const list = computeNotifs(), read = readSet();
   if (!list.length) box.innerHTML = "<div class='muted'>Всё спокойно — уведомлений нет</div>";
@@ -2829,7 +2852,7 @@ document.getElementById("restoreBtn").onclick = async () => {
   const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" }), close = () => closeDialog(shade, sh);
   shade.onclick = close;
   const when = t => { const d = new Date(t); return fmtDate(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0")) + " " + d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); };
-  const KIND = { hour: "", day: "дневная", restore: "до восстановления" };
+  const KIND = { hour: "", day: "", restore: "до восстановления" };
   sh.append(el("div", { class: "dtitle", textContent: "Вернуть данные" }),
     el("div", { class: "muted", style: "padding:0 12px 8px", textContent: "Выбери, на какой момент вернуть. Текущие данные тоже сохранятся в копию — передумаешь, вернёшь обратно." }));
   for (const b of r.json) sh.append(el("button", { class: "act", style: "flex-direction:column;align-items:flex-start;gap:0", onclick: async () => {
