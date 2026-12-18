@@ -26,6 +26,8 @@ jobs:
           npm ci
           node copy-www.js
           npx cap add android
+          # иконка (стопка монет) и однотонная заставка запуска из mobile/assets
+          npx @capacitor/assets generate --android --assetPath assets
           npx cap sync android
           node add-widget-android.js
       - name: Сборка APK
@@ -51,6 +53,7 @@ jobs:
           npm ci
           node copy-www.js
           npx cap add ios
+          npx @capacitor/assets generate --ios --assetPath assets
           npx cap sync ios
           # виджет «Курсы валют» (xcodeproj обычно уже стоит вместе с CocoaPods)
           gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj --no-document
