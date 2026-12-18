@@ -2726,6 +2726,7 @@ function liveRate(c) {
 }
 function applyLiveRates() {
   if (!liveRates || !autoRates()) return;
+  if (!auth || (!auth.guest && !syncedHere())) return; // сначала получим данные с сервера
   const d = D(); let changed = false;
   for (const c of usedCurrencies()) {
     const r = liveRate(c); if (!r) continue;
@@ -2941,6 +2942,11 @@ async function request(method, url, body, withAuth) {
   let json = {}; try { json = await r.json(); } catch (e) {}
   return { status: r.status, json };
 }
+// было ли на этом устройстве хоть одно удачное сравнение с сервером
+const syncKey = () => "salary-synced:" + (auth && auth.login);
+function syncedHere() { try { return !!localStorage.getItem(syncKey()); } catch (e) { return false; } }
+function markSynced() { try { localStorage.setItem(syncKey(), "1"); } catch (e) {} }
+const debtsEmpty = d => !d || !((d.people || []).length || (d.items || []).length || (d.payments || []).length);
 async function doSync() {
   if (!auth) return;
   if (auth.guest) { setStatus("только на этом устройстве"); return; }
@@ -2951,6 +2957,9 @@ async function doSync() {
     if (g.status === 401) throw new Error("auth");
     if (g.status !== 200) throw new Error("http");
     let server = g.json, changed = false;
+    // первый обмен на этом устройстве: пустые долги телефона не должны затирать долги на сервере,
+    // даже если телефон успел что-то пересчитать (например, курсы) раньше, чем пришли данные
+    if (!syncedHere() && server.data && server.data.debts && debtsEmpty(data.debts) && !debtsEmpty(server.data.debts)) data.debts.updatedAt = 0;
     for (let i = 0; i < 5; i++) {
       const m = merge(data, server.data || { weeks: {} });
       if (m.fromServer) changed = true;
@@ -2966,7 +2975,9 @@ async function doSync() {
       if (r.status !== 409) throw new Error("http");
       server = r.json; // конфликт — сливаем ещё раз
     }
-    if (changed) { renderNav(); if (periodStart(week) !== week) week = periodStart(today()); render(); renderDebts(); updateBadge(); schedulePushLater(); if (section === "settings") renderSettings(); applyLiveRates(); } // перерисовываем, только если пришли изменения с другого устройства
+    markSynced();
+    if (changed) { renderNav(); if (periodStart(week) !== week) week = periodStart(today()); render(); renderDebts(); updateBadge(); schedulePushLater(); if (section === "settings") renderSettings(); } // перерисовываем, только если пришли изменения с другого устройства
+    applyLiveRates();
     setStatus("✓ " + new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }));
   } catch (e) {
     if (e.message === "auth") { syncing = false; alert("Сессия закончилась, войди заново"); logout(true); return; }
@@ -3029,6 +3040,7 @@ document.getElementById("authGo").onclick = async () => {
     store();
     try { localStorage.removeItem("salary-data:гость"); localStorage.removeItem("salary-lock:гость"); } catch (e) {}
     guestData = null; document.getElementById("guestUpBox").hidden = true; document.getElementById("guestBtn").hidden = false;
+    markSynced();
   }
   if (!temp) adoptLegacyLocal();
   if (r.json.migrated) alert("Старые данные перенесены в аккаунт");
