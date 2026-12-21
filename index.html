@@ -136,6 +136,11 @@
   .li .tx span { display:block; color:var(--on-surface-v); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .li .am { text-align:right; white-space:nowrap; font-weight:500; } .li .am small { display:block; font-weight:400; color:var(--on-surface-v); font-size:12px; }
   .li.dim { opacity:.6; }
+  .breakdown { margin-top:10px; } .breakdown .line { font-size:14px; padding:3px 0; } .breakdown .line.muted b { font-weight:400; }
+  .breakdown .line.plan { border-top:1px dashed var(--outline-v); margin-top:4px; padding-top:7px; } .breakdown .line.minus b { color:var(--error); }
+  .chk { width:26px; height:26px; min-height:26px; padding:0; margin:0 7px; border-radius:50%; background:transparent; border:2px solid var(--outline); flex-shrink:0; }
+  .chk:active { background:var(--primary-c); }
+  summary .pay1 { min-height:30px; padding:0 12px; font-size:13px; margin-left:8px; flex-shrink:0; }
   .dayhead { font-size:13px; font-weight:500; color:var(--primary); margin:14px 0 2px; }
   /* план по выплатам */
   .phead { display:flex; justify-content:space-between; align-items:center; width:100%; background:transparent; color:var(--on-surface); padding:0 2px 6px; min-height:40px; text-align:left; }
@@ -368,9 +373,8 @@
   <button class="mi" data-sec="admin" id="adminItem" hidden><span data-ic="person"></span>Запросы <span class="cnt" id="adminBadge" hidden></span></button>
   <div class="sep"></div>
   <button class="mi" data-sec="salary"><span data-ic="wallet"></span>Зарплата</button>
-  <button class="mi" data-sec="expenses"><span data-ic="cart"></span>Расходы</button>
+  <button class="mi" data-sec="expenses"><span data-ic="cart"></span>Выплата</button>
   <button class="mi" data-sec="debts"><span data-ic="down"></span>Долги</button>
-  <button class="mi" data-sec="plan"><span data-ic="cal"></span>План</button>
   <button class="mi" data-sec="savings"><span data-ic="flag"></span>Накопления</button>
   <div class="grow"></div>
   <div class="sep"></div>
@@ -406,21 +410,21 @@
 <!-- ================= РАСХОДЫ ================= -->
 <section id="sec-expenses" class="sec" hidden>
   <div class="card tonal">
-    <div class="muted">Осталось на руках</div>
+    <div class="muted" id="expTitle">Осталось с ЗП</div>
     <div class="big" id="expLeft">0</div>
     <div class="bar"><div id="expBar"></div></div>
-    <div class="muted" id="expSub"></div>
+    <div id="expBreak" class="breakdown"></div>
+  </div>
+  <div class="card">
+    <h2>Деньги с этой ЗП</h2>
+    <div class="actions"><button class="tonal small" id="expFromWeek">+ Трата</button><button class="ghost small" id="payFromWeek">Отдать долг</button><button class="ghost small" id="planAdd">+ В план</button><button class="ghost small" id="bankImport">Выписка банка</button></div>
+    <input type="file" id="bankFile" accept="application/pdf,.pdf" hidden>
+    <div id="payFromWeekForm"></div>
+    <div id="spend" style="margin-top:6px"></div>
   </div>
   <div class="card" id="expChartCard">
     <h2>На что уходит</h2>
     <div id="expChart"></div>
-  </div>
-  <div class="card">
-    <h2>Операции</h2>
-    <div class="actions"><button class="tonal small" id="expFromWeek">+ Трата</button><button class="ghost small" id="payFromWeek">Отдать долг</button><button class="ghost small" id="bankImport">Выписка банка</button></div>
-    <input type="file" id="bankFile" accept="application/pdf,.pdf" hidden>
-    <div id="payFromWeekForm"></div>
-    <div id="spend" style="margin-top:6px"></div>
   </div>
   <div class="card">
     <div class="row"><h2>Авансы</h2><button class="ghost small" id="addAdv">+ Аванс</button></div>
@@ -549,6 +553,7 @@
     <div style="margin-bottom:12px"><label>Основная валюта (во всём приложении)</label><div id="moneyCurrency"></div></div>
     <div class="grid">
       <div class="full"><label>Еда и дорога за период (откладывается с каждой ЗП)</label><input type="number" inputmode="numeric" id="foodSet"></div>
+      <div class="full"><label>Ожидаемая ЗП за период (пока смен нет — считаем от неё)</label><input type="number" inputmode="numeric" id="planSalSet"></div>
     </div>
     <h3>Курсы валют</h3>
     <div id="ratesBox"></div>
@@ -972,12 +977,20 @@ function weekSummary(k) {
   let pay = 0, courier = 0, ded = 0;
   for (const r of Object.values(by)) { pay += toBase(r.pay, r.cur); courier += toBase(r.courier, r.cur); ded += toBase(r.ded, r.cur); }
   const other = pays.filter(x => !x.deduction);
-  // траты с этой зарплаты лежат в плане на день её выплаты
-  const pw = D().plan && D().plan.weeks[payDate(k)];
-  const expenses = pw ? (pw.lines || []).filter(l => l.kind === "expense") : [];
-  const spent = other.reduce((s, x) => s + (Number(x.kzt) || 0), 0) + expenses.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  // траты, отложенное и запланированное с этой зарплаты лежат в строках выплаты (на день её выплаты)
+  const pw = D().plan && D().plan.weeks[payDate(k)], lines = pw ? (pw.lines || []) : [];
+  const expenses = lines.filter(l => l.kind === "expense" && l.done);                    // потратил
+  const doneOther = lines.filter(l => l.done && (l.kind === "recur" || l.kind === "save")); // оплатил ежемесячное, отложил
+  const planned = lines.filter(l => !l.done && !l.auto);                                   // ещё только собираешься
+  const sum = (a, f) => a.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  const debtsPaid = sum(other, x => x.kzt), spentExp = sum(expenses, l => l.amount), spentOther = sum(doneOther, l => l.amount);
+  const spent = debtsPaid + spentExp + spentOther, plannedSum = sum(planned, lineKZT);
   const payout = pay + courier - ded;
-  return { by, pay, courier, ded, payout, other, expenses, spent, food: D().food || 0, left: payout - (D().food || 0) - spent };
+  // по сменам ещё ничего — берём ожидаемую ЗП (из «Плана»), чтобы можно было расписать будущую выплату
+  const est = payout > 0 ? 0 : (D().planSalary || 0), avail = payout || est;
+  const food = D().food || 0;
+  return { by, pay, courier, ded, payout, est, avail, other, expenses, doneOther, planned, debtsPaid, spentExp, spentOther, spent, plannedSum,
+    food, left: avail - food - spent, leftAfter: avail - food - spent - plannedSum };
 }
 
 function renderTotals() {
@@ -1121,6 +1134,7 @@ document.getElementById("addAdv").onclick = () => {
 };
 document.getElementById("expFromWeek").onclick = () => expenseForm(document.getElementById("payFromWeekForm"), payDate(week), () => { render(); renderDebts(); }, true);
 document.getElementById("payFromWeek").onclick = () => payForm(document.getElementById("payFromWeekForm"), { week });
+document.getElementById("planAdd").onclick = () => planAddMenu(payDate(week));
 
 function closeForms() { for (const id of ["payFromWeekForm", "addDebtForm"]) document.getElementById(id).innerHTML = ""; }
 
@@ -1132,8 +1146,8 @@ function payForm(box, opts) {
   const paid = allocate();
   const people = D().people;
   const st = { personId: opts.personId || (people.find(p => personBalance(p, paid).left > 0) || people[0]).id,
-               itemId: "", amount: null, kzt: null, kztManual: false, deduction: true, point: "", date: today(),
-               week: opts.week !== undefined ? opts.week : prevPeriod(periodStart(today())) };
+               itemId: "", amount: opts.amount || null, kzt: null, kztManual: false, deduction: true, point: "", date: today(),
+               week: opts.week !== undefined ? opts.week : opts.defWeek || prevPeriod(periodStart(today())) };
   const f = el("div", { class: "form" });
   const draw = () => {
     f.innerHTML = "";
@@ -1153,7 +1167,7 @@ function payForm(box, opts) {
     if (rub) g.append(field("Списать в " + CUR[BASE()] + " (по курсу)", kztIn));
     g.append(field("Дата", dateInput(st.date, v => st.date = v)));
     if (opts.week === undefined) {
-      const weeks = [...new Set([...Object.keys(data.weeks), prevPeriod(periodStart(today())), periodStart(today())])].sort().reverse();
+      const weeks = [...new Set([...Object.keys(data.weeks), prevPeriod(periodStart(today())), periodStart(today()), st.week].filter(Boolean))].sort().reverse();
       g.append(field("Из зарплаты", select([...weeks.map(k => [k, "ЗП " + weekLabel(k)]), ["", "Не из зарплаты"]], st.week, v => { st.week = v; draw(); })));
     }
     f.append(g);
@@ -1168,11 +1182,19 @@ function payForm(box, opts) {
         const kzt = rub ? (st.kzt || Math.round(st.amount * rate)) : st.amount;
         D().payments.push({ id: uid(), personId: p.id, itemId: st.itemId || null, date: st.date || today(), amount: st.amount, kzt,
           week: st.week || null, deduction: !!(isBoss && st.week && st.deduction), point: (isBoss && st.deduction) ? st.point : null });
-        saveDebts(); box.innerHTML = ""; render(); renderDebts();
+        saveDebts(); box.innerHTML = ""; render(); renderDebts(); if (opts.after) opts.after();
       } }),
-      el("button", { class: "ghost", textContent: "Отмена", onclick: () => box.innerHTML = "" })));
+      el("button", { class: "ghost", textContent: "Отмена", onclick: () => { box.innerHTML = ""; if (opts.after) opts.after(); } })));
   };
   draw(); box.append(f);
+}
+// «Отдать» прямо из строки человека: окно с готовой суммой (остаток долга), из последней ЗП
+function payDialog(personId, amount) {
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" }), box = el("div", { style: "padding:0 12px" }), close = () => closeDialog(shade, sh);
+  shade.onclick = close;
+  sh.append(el("div", { class: "dtitle", textContent: "Отдать: " + (person(personId) || {}).name }), box);
+  document.body.append(shade, sh);
+  payForm(box, { personId, amount, after: close, defWeek: week }); // по умолчанию — с той ЗП, что выбрана сверху
 }
 
 // ================= ДОЛГИ =================
@@ -1220,9 +1242,6 @@ function renderDebts() {
   debtCloseText = leftKZT <= 0 ? "долгов нет" : per > 0 ? (() => { const dt = addDays(today(), Math.ceil(leftKZT / per) * 7); return "закроешь к " + dm(dt) + "." + parse(dt).getFullYear(); })() : "";
   if (section === "debts") renderPeriod();
 
-
-  renderPlanTab();
-
   // сроки
   const due = document.getElementById("dueList"); due.innerHTML = "";
   const open = d.items.filter(i => i.due && i.amount - paid[i.id] > 0).sort(itemOrder);
@@ -1245,7 +1264,9 @@ function renderDebts() {
     det.ontoggle = () => det.open ? openPeople.add(p.id) : openPeople.delete(p.id);
     const sum = b.left > 0 ? money(b.left, p.currency) + (p.currency && p.currency !== BASE() ? " <span class='muted'>≈" + money(toKZT(b.left, p.currency)) + "</span>" : "")
                            : (b.total ? "<span class='done'>закрыт ✓</span>" : "<span class='muted'>нет долга</span>");
-    det.append(el("summary", {}, el("span", { textContent: p.name + ((p.points || []).length ? " · " + p.points.join(", ") : "") }), el("span", { html: sum })));
+    det.append(el("summary", {}, el("span", { textContent: p.name + ((p.points || []).length ? " · " + p.points.join(", ") : "") }),
+      el("span", { style: "display:flex;align-items:center;margin-left:auto;text-align:right" }, el("span", { html: sum }),
+        b.left > 0 ? el("button", { class: "tonal pay1", textContent: "Отдать", onclick: e => { e.preventDefault(); e.stopPropagation(); payDialog(p.id, b.left); } }) : null)));
     const inner = el("div", { style: "margin-top:8px" });
     // долги человека
     for (const it of b.items.sort(itemOrder)) {
@@ -1288,6 +1309,7 @@ function renderDebts() {
   }
 
   const fi = document.getElementById("foodSet"); if (document.activeElement !== fi) fi.value = d.food;
+  const si = document.getElementById("planSalSet"); if (document.activeElement !== si) si.value = d.planSalary || "";
 }
 const openPeople = new Set();
 
@@ -1334,6 +1356,7 @@ function debtForm(box, personId) {
 }
 document.getElementById("addDebt").onclick = () => debtForm(document.getElementById("addDebtForm"));
 function currencySelect(val, onChange) { return select(Object.entries(CURRENCIES).map(([c, v]) => [c, v[1] + " " + v[0]]), val, onChange); }
+document.getElementById("planSalSet").oninput = e => { D().planSalary = Math.max(0, +e.target.value || 0); saveDebts(); render(); };
 document.getElementById("foodSet").oninput = e => { D().food = Math.max(0, +e.target.value || 0); saveDebts(); render(); renderDebts(); };
 
 
@@ -1429,7 +1452,8 @@ const CATS = {
   food: ["Еда", "🍔", "#F28B82"], transport: ["Дорога", "🚌", "#FDD663"], home: ["Жильё", "🏠", "#81C995"], phone: ["Связь", "📱", "#78D9EC"],
   shop: ["Покупки", "🛍", "#AECBFA"], fun: ["Развлечения", "🎉", "#D7AEFB"], health: ["Здоровье", "💊", "#FCAD70"], other: ["Другое", "📦", "#BDC1C6"],
 };
-const SPECIAL = { reserve: ["Еда и дорога (резерв)", "🍽", "#E6C9A8"], debts: ["Долги", "💸", "#8AB4F8"], unknown: ["Не распознано", "❔", "#BDC1C6"] };
+const SPECIAL = { reserve: ["Еда и дорога (резерв)", "🍽", "#E6C9A8"], debts: ["Долги", "💸", "#8AB4F8"], unknown: ["Не распознано", "❔", "#BDC1C6"],
+  recur: ["Ежемесячные", "🔁", "#FDD663"], save: ["Отложено", "🐷", "#A8DAB5"] };
 // ---------- распознавание категории по названию траты ----------
 // 1) что человек сам выбирал раньше для такого же названия; 2) ключевые слова; иначе — «не распознано»
 const CAT_WORDS = {
@@ -1542,7 +1566,7 @@ function planModel() {
 }
 
 let planTimer = null;
-function planDirty() { clearTimeout(planTimer); planTimer = setTimeout(() => { if (auth && section === "plan") renderPlanTab(); if (auth && section === "savings") renderSavings(); }, 300); }
+function planDirty() { clearTimeout(planTimer); planTimer = setTimeout(() => { if (auth && section === "savings") renderSavings(); }, 300); }
 
 // график баланса
 function balanceChart(rows) {
@@ -1661,7 +1685,7 @@ function renderPlanTab() {
   B.slice(0, n).forEach(b => list.append(planCard(b)));
   if (B.length > n) list.append(el("button", { class: "ghost", style: "width:100%", textContent: "Показать дальше (" + (B.length - n) + ")", onclick: () => { planShowAll = true; renderPlanTab(); } }));
 }
-function planRe() { saveDebts(); renderPlanTab(); renderDebts(); render(); }
+function planRe() { saveDebts(); renderDebts(); render(); }
 function planCard(b) {
   const P = b.P, card = el("div", { class: "card pcard" });
   const isNow = P <= today();
@@ -1899,47 +1923,106 @@ function donut(parts, total) {
     '<div class="legend" style="flex-direction:column; gap:6px">' + parts.map(p => '<span><i style="background:' + p.color + '"></i>' + p.name + ' · ' + n(p.v) + '</span>').join("") + "</div></div>";
 }
 function renderExpenses(S) {
-  const spentAll = S.food + S.spent, avail = S.payout;
+  const P = payDate(week), spentAll = S.food + S.spent;
+  document.getElementById("expTitle").textContent = "Осталось с ЗП " + dm(P);
   document.getElementById("expLeft").textContent = money(S.left);
   document.getElementById("expLeft").className = "big" + (S.left < 0 ? " minus" : "");
-  document.getElementById("expBar").style.width = (avail > 0 ? Math.min(100, Math.round(spentAll / avail * 100)) : 0) + "%";
-  document.getElementById("expSub").textContent = "К выплате " + money(avail) + " · потрачено и отложено " + money(spentAll);
+  document.getElementById("expBar").style.width = (S.avail > 0 ? Math.min(100, Math.round(spentAll / S.avail * 100)) : 0) + "%";
+  // как получилось это число — одной лесенкой
+  const br = document.getElementById("expBreak"); br.innerHTML = "";
+  const ln = (t, v, cls) => br.append(el("div", { class: "line" + (cls ? " " + cls : "") }, el("span", { textContent: t }), el("b", { textContent: v })));
+  ln(S.est ? "ЗП (ожидаемая — смен ещё нет)" : "К выплате по сменам", money(S.avail));
+  if (S.ded) ln("уже за вычетом аванса", "−" + money(S.ded), "muted");
+  if (S.food) ln("Еда и дорога (резерв)", "−" + money(S.food));
+  if (S.debtsPaid) ln("Отдал долгов", "−" + money(S.debtsPaid));
+  if (S.spentExp) ln("Потратил", "−" + money(S.spentExp));
+  if (S.spentOther) ln("Ежемесячные и отложено", "−" + money(S.spentOther));
+  if (S.plannedSum) ln("Ещё в плане " + money(S.plannedSum) + " → останется", money(S.leftAfter), S.leftAfter < 0 ? "minus" : "plan");
+  if (!S.avail) br.append(el("div", { class: "muted", style: "font-size:13px", textContent: "Внеси смены или укажи ожидаемую ЗП в «Деньгах» — тогда будет видно, сколько остаётся." }));
   // по категориям
   const by = {};
   const add = (k, v) => by[k] = (by[k] || 0) + v;
   if (S.food) add("reserve", S.food);
   for (const x of S.other) add("debts", Number(x.kzt) || 0);
   for (const l of S.expenses) add(l.cat || "other", Number(l.amount) || 0);
+  for (const l of S.doneOther) add(l.kind, Number(l.amount) || 0);
   const parts = Object.entries(by).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ name: catName(k), color: catOf(k)[2], v }));
+  document.getElementById("expChartCard").hidden = !parts.length;
   document.getElementById("expChart").innerHTML = donut(parts, spentAll);
-  // операции
+  // операции: сначала то, что собираешься сделать (кружок — «сделал»), потом сделанное, потом подсказки
   const sp = document.getElementById("spend"); sp.innerHTML = "";
   const row = (cat, title, sub, amount, menu, dim) => sp.append(el("button", { class: "li" + (dim ? " dim" : ""), onclick: menu || null },
     el("span", { class: "av", style: "background:" + catOf(cat)[2] + "33", textContent: catOf(cat)[1] }),
     el("span", { class: "tx" }, el("b", { textContent: title }), el("span", { textContent: sub })),
     el("span", { class: "am", textContent: "−" + money(amount) })));
-  if (S.food) row("reserve", "Еда и дорога", "резерв с каждой ЗП · меняется в «Деньгах»", S.food, () => { const v = askNumber("Сколько откладывать с каждой ЗП", D().food); if (v !== null) { D().food = Math.max(0, v); saveDebts(); render(); } });
-  for (const x of S.other) {
-    const p = person(x.personId) || { name: "?" };
-    row("debts", p.name, "долг" + (p.currency && p.currency !== BASE() ? " · " + money(x.amount, p.currency) : "") + " · " + dm(x.date), x.kzt, () => actionSheet(p.name, [["Удалить платёж", () => { D().payments = D().payments.filter(y => y !== x); saveDebts(); render(); renderDebts(); }, "minus"]]));
+  const head = t => sp.append(el("div", { class: "psh", textContent: t }));
+  const planned = S.planned.slice().sort((a, b) => PRIORITY[prioOf(a)][1] - PRIORITY[prioOf(b)][1]);
+  if (planned.length) head("Собираюсь — отметь кружок, когда сделаешь");
+  for (const l of planned) {
+    const k = lineKind(l), pr = prioOf(l), p = k === "debt" ? person(l.personId) : null;
+    sp.append(el("div", { class: "li prow" },
+      el("button", { class: "chk", title: "Сделал", onclick: () => quickDone(P, l) }),
+      el("span", { class: "tx", onclick: () => planLineMenu({ P }, l) }, el("b", { textContent: lineTitle(l) }),
+        el("span", { textContent: (pr === "high" ? "срочно · " : pr === "low" ? "потом · " : "") + (l.date ? dm(l.date) + " · " : "") +
+          (k === "expense" ? catName(l.cat) : k === "recur" ? "ежемесячно" : k === "save" ? "накопления" : "долг") + (p && p.currency && p.currency !== BASE() ? " · " + money(l.amount, p.currency) : "") })),
+      el("span", { class: "am", onclick: () => planLineMenu({ P }, l) }, "−" + money(lineKZT(l)))));
   }
   const unk = S.expenses.filter(l => l.cat === "unknown");
+  if (S.food || S.other.length || S.expenses.length || S.doneOther.length) head("Сделано");
   if (unk.length) sp.append(el("button", { class: "recog", onclick: recognizeAll },
     el("span", { class: "av", textContent: "❔" }),
     el("span", { class: "tx" }, el("b", { textContent: "Помогите распознать " + (unk.length === 1 ? "трату" : "траты (" + unk.length + ")") }),
       el("span", { textContent: "Не поняли, что это за покупка. Укажешь один раз — дальше будем узнавать сами" })),
     el("span", { class: "ch", textContent: "›" })));
-  for (const l of S.expenses) row(l.cat || "other", l.title || "Трата", catName(l.cat) + (l.date ? " · " + dm(l.date) : "") + (l.done ? "" : " · план"), l.amount, () => actionSheet(l.title || "Трата", [
+  if (S.food) row("reserve", "Еда и дорога", "резерв с каждой ЗП · меняется в «Деньгах»", S.food, () => { const v = askNumber("Сколько откладывать с каждой ЗП", D().food); if (v !== null) { D().food = Math.max(0, v); saveDebts(); render(); } });
+  for (const x of S.other) {
+    const p = person(x.personId) || { name: "?" };
+    row("debts", "Отдал: " + p.name, "долг" + (p.currency && p.currency !== BASE() ? " · " + money(x.amount, p.currency) : "") + " · " + dm(x.date), x.kzt, () => actionSheet(p.name, [["Удалить платёж", () => {
+      D().payments = D().payments.filter(y => y !== x);
+      // если платёж был отметкой строки плана — строка снова становится запланированной
+      for (const w of Object.values(PL().weeks)) for (const l of w.lines || []) if (l.paymentId === x.id) { l.done = false; delete l.paymentId; }
+      saveDebts(); render(); renderDebts(); }, "minus"]]));
+  }
+  for (const l of S.doneOther) row(l.kind, lineTitle(l), (l.kind === "save" ? "отложил" : "оплатил") + (l.date ? " · " + dm(l.date) : ""), l.amount, () => planLineMenu({ P }, l));
+  for (const l of S.expenses) row(l.cat || "other", l.title || "Трата", catName(l.cat) + (l.date ? " · " + dm(l.date) : ""), l.amount, () => actionSheet(l.title || "Трата", [
     ...(l.cat === "unknown" ? [["Указать категорию", () => recognizeLine(l)]] : [["Сменить категорию", () => recognizeLine(l)]]),
-    [l.done ? "Ещё не потрачено" : "Потрачено", () => { l.done = !l.done; saveDebts(); render(); }],
-    ["Удалить", () => { const w = planWeekEdit(payDate(week)); w.lines = w.lines.filter(y => y !== l); saveDebts(); render(); renderDebts(); }, "minus"]]), !l.done);
+    ["Ещё не потрачено (вернуть в план)", () => { l.done = false; l.planned = true; saveDebts(); render(); }],
+    ["Удалить", () => { const w = planWeekEdit(P); w.lines = w.lines.filter(y => y !== l); saveDebts(); render(); renderDebts(); }, "minus"]]));
   for (const x of weekPayments(week).filter(x => x.deduction)) {
     const p = person(x.personId) || { name: "?" };
     sp.append(el("button", { class: "li dim", onclick: () => actionSheet("Вычет " + p.name, [["Удалить вычет", () => { D().payments = D().payments.filter(y => y !== x); saveDebts(); render(); renderDebts(); }, "minus"]]) },
       el("span", { class: "av", html: ic("down") }), el("span", { class: "tx" }, el("b", { textContent: "Вычет: " + p.name }), el("span", { textContent: (x.point || "") + " · уже учтён в «к выплате»" })),
       el("span", { class: "am", textContent: money(x.kzt) })));
   }
-  if (!sp.childElementCount) sp.append(el("div", { class: "muted", textContent: "Операций нет. Добавь трату кнопкой «+»." }));
+  // серые подсказки: ежемесячные платежи этого периода, долги по приоритету, накопления
+  const B = auth ? planBoard().find(b => b.P === P) : null;
+  if (B && B.sugg.length) {
+    head("Подсказки — нажми «+», чтобы добавить в план");
+    for (const x of B.sugg) sp.append(planRow({ icon: KIND_IC[x.kind][0], kind: x.kind, title: x.title, amount: x.amount, sugg: true,
+      sub: x.sub + (x.cur && x.cur !== BASE() ? " · " + money(x.curAmount, x.cur) : ""),
+      onclick: () => actionSheet(x.title, [["Добавить в план", () => addSugg(P, x)], ["Добавить со своей суммой", () => { const cur = x.cur || BASE(), v = askNumber("Сумма, " + CUR[cur], x.cur ? x.curAmount : x.amount); if (v) addSugg(P, x, v); }], ["Скрыть подсказку", () => { const w = planWeekEdit(P); (w.hide || (w.hide = [])).push(x.key); planRe(); }]]),
+      onadd: () => addSugg(P, x) }));
+  }
+  if (!sp.childElementCount) sp.append(el("div", { class: "muted", textContent: "Пока пусто. «+ Трата» — если уже потратил, «+ В план» — если только собираешься." }));
+}
+// кружок «сделал»: план превращается в факт (платёж по долгу, трата, взнос в копилку)
+function quickDone(P, l) {
+  const k = lineKind(l);
+  if (k === "debt") return payLine(P, l, l.amount);
+  if (k === "save") return saveLine(l);
+  l.done = true; if (k === "expense") l.planned = true; if (!l.date) l.date = today();
+  planRe();
+}
+function payLine(P, l, amount) {
+  const d = D(), p = person(l.personId); if (!p) return;
+  const pid = uid(), kzt = Math.round(amount * rateOf(p.currency || BASE()));
+  d.payments.push({ id: pid, personId: p.id, itemId: l.itemId || null, date: today(), amount, kzt, week: periodForPay(P), deduction: false, point: null });
+  Object.assign(l, { done: true, paymentId: pid, amount, kzt }); planRe();
+}
+function saveLine(l) {
+  const g = GOALS().find(x => x.id === l.goalId);
+  if (g) { const id = uid(); g.deposits.push({ id, date: today(), amount: l.amount }); l.depositId = id; }
+  l.done = true; l.date = l.date || today(); planRe(); renderSavings();
 }
 
 // форма траты: категория, сумма, название; P — день выплаты, с которой тратишь
@@ -2116,9 +2199,10 @@ function bankImportDialog(all, bankName) {
 }
 
 // ---------- разделы и меню ----------
-const SECTIONS = { admin: "Запросы", salary: "Зарплата", expenses: "Расходы", debts: "Долги", plan: "План", savings: "Накопления", notifications: "Уведомления", settings: "Настройки", account: "Профиль" };
+const SECTIONS = { admin: "Запросы", salary: "Зарплата", expenses: "Выплата", debts: "Долги", savings: "Накопления", notifications: "Уведомления", settings: "Настройки", account: "Профиль" };
 let section = "salary";
 try { section = localStorage.getItem("salary-section") || "salary"; } catch (e) {}
+if (section === "plan") section = "expenses"; // «План» теперь внутри «Выплаты»
 if (!SECTIONS[section]) section = "salary";
 function showSection(name) {
   section = name;
@@ -2130,7 +2214,6 @@ function showSection(name) {
   closeSheet(); closeDrop(); renderPeriod();
   if (name === "notifications") renderNotifs();
   if (name === "admin") renderAdmin();
-  if (name === "plan") renderPlanTab();
   if (name === "savings") renderSavings();
   if (name === "settings") { renderSettings(); showSub(""); }
   closeMenu(); window.scrollTo(0, 0);
@@ -2143,10 +2226,10 @@ document.getElementById("bellBtn").onclick = () => showSection("notifications");
 document.querySelectorAll(".mi").forEach(b => b.onclick = () => showSection(b.dataset.sec));
 
 // ---------- нижнее меню: какие разделы, порядок, где «+» (Настройки → Нижнее меню) ----------
-const NAV_ITEMS = { salary: ["wallet", "Зарплата"], expenses: ["cart", "Расходы"], debts: ["down", "Долги"], plan: ["cal", "План"], savings: ["flag", "Копилка"],
+const NAV_ITEMS = { salary: ["wallet", "Зарплата"], expenses: ["cart", "Выплата"], debts: ["down", "Долги"], savings: ["flag", "Копилка"],
   notifications: ["bell", "Уведомл."], account: ["person", "Профиль"], settings: ["gear", "Настройки"] };
 function NAV() {
-  const d = D(); if (!d.nav) d.nav = { items: ["salary", "expenses", "debts", "plan"], fab: "center" };
+  const d = D(); if (!d.nav) d.nav = { items: ["salary", "expenses", "debts", "savings"], fab: "center" };
   d.nav.items = d.nav.items.filter(k => NAV_ITEMS[k]);
   return d.nav;
 }
@@ -2361,7 +2444,7 @@ function computeNotifs() {
       // уже отмечен в плане как оплаченный? (он в плане той выплаты, что раньше даты платежа)
       const pw = d.plan && Object.entries(d.plan.weeks).filter(([P]) => P <= dt).sort().pop();
       if (pw && pw[1].recur && pw[1].recur[r.id] && pw[1].recur[r.id].done) break;
-      out.push({ id: "recur-" + r.id + "-" + dt, level: "orange", title: i === 0 ? r.title + " — сегодня" : i === 1 ? r.title + " — завтра" : r.title + " через " + i + " дн.", text: money(r.amount) + " до " + dm(dt), sec: "plan", date: t });
+      out.push({ id: "recur-" + r.id + "-" + dt, level: "orange", title: i === 0 ? r.title + " — сегодня" : i === 1 ? r.title + " — завтра" : r.title + " через " + i + " дн.", text: money(r.amount) + " до " + dm(dt), sec: "expenses", date: t });
       break;
     }
   }
@@ -2376,7 +2459,7 @@ function computeNotifs() {
   if (cfg.plan && d.plan) {
     const P = lastPayday(), pw = d.plan.weeks[P];
     const open = pw ? (pw.lines || []).filter(l => !l.done && !l.auto).length : 0;
-    if (open) out.push({ id: "plan-" + P + "-" + open, level: "blue", title: "План с последней выплаты", text: dm(P) + ": не отмечено выполненным — " + open, sec: "plan", date: t });
+    if (open) out.push({ id: "plan-" + P + "-" + open, level: "blue", title: "План с последней выплаты", text: dm(P) + ": не отмечено выполненным — " + open, sec: "expenses", date: t });
   }
   const rank = { red: 0, orange: 1, blue: 2 };
   return out.sort((a, b) => rank[a.level] - rank[b.level]);
