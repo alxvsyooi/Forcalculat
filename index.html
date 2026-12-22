@@ -455,6 +455,57 @@
   .msheet .dtitle { font-size:17px; font-weight:600; text-align:center; }
   .keypad button { background:var(--fill); font-size:30px; }
   .center h1 { font-size:34px; font-weight:700; }
+
+  /* ================= ПЛАВНЫЕ АНИМАЦИИ ================= */
+  :root { --ease:cubic-bezier(.32,.72,0,1); --spring:cubic-bezier(.34,1.3,.5,1); }
+  .shade { opacity:0; transition:opacity .35s var(--ease); } .shade.in { opacity:1; }
+  .drawer { transition:transform .42s var(--ease); }
+  .sheet { transition:transform .42s var(--ease); }
+  .sheet.open { transform:none; }
+  .sheet .act { transform:translateY(14px) scale(.96); opacity:0; transition:transform .45s var(--spring), opacity .3s ease; }
+  .sheet.open .act { transform:none; opacity:1; }
+  .sheet.open .act:nth-of-type(2) { transition-delay:.02s; } .sheet.open .act:nth-of-type(3) { transition-delay:.04s; }
+  .sheet.open .act:nth-of-type(4) { transition-delay:.06s; } .sheet.open .act:nth-of-type(5) { transition-delay:.08s; } .sheet.open .act:nth-of-type(6) { transition-delay:.1s; }
+  .fab { transition:transform .4s var(--spring), opacity .15s; } .fab.open { transform:rotate(45deg); } .fab:active { transform:scale(.92); }
+  .msheet { animation:pop .32s var(--ease); } .msheet.closing { animation:popout .18s ease forwards; }
+  .mshade { animation:fadein .3s var(--ease); } .mshade.closing { animation:fadeout .18s ease forwards; }
+  @keyframes pop { from { opacity:0; transform:translate(-50%, -50%) scale(.9); } to { opacity:1; transform:translate(-50%, -50%) scale(1); } }
+  @keyframes popout { to { opacity:0; transform:translate(-50%, -50%) scale(.94); } }
+  main.content.enter { animation:secIn .38s var(--ease); }
+  @keyframes secIn { from { opacity:0; transform:translateX(var(--dx, 0)); } to { opacity:1; transform:none; } }
+  details > :not(summary) { animation:fadein .25s ease; }
+  .period .pmain, .env, .li, button { transition:opacity .15s, background .2s, transform .2s var(--ease); }
+  /* «капля» выбранной вкладки */
+  .bottomnav .pill { position:relative; touch-action:none; -webkit-user-select:none; user-select:none; }
+  .nind { position:absolute; top:4px; left:0; height:54px; border-radius:27px; background:rgba(0,122,255,.14); z-index:0; pointer-events:none;
+          transition:transform .48s var(--spring), width .3s var(--ease), opacity .2s, background .2s, box-shadow .2s; }
+  .nb { position:relative; z-index:1; transition:color .25s ease, transform .2s var(--ease); }
+  .nb.on { background:transparent; }
+  .pill.dragging .nind { transition:width .3s var(--ease), background .2s, box-shadow .2s; background:rgba(0,122,255,.2); box-shadow:0 4px 16px rgba(0,122,255,.2); }
+  .pill.dragging .nb.on { transform:scale(1.06); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01s !important; transition-duration:.01s !important; } }
+
+  /* значки в цветных квадратиках — строго по центру */
+  .mi > span:first-child, .setrow .ic, .sheet .act .ic, .iconbtn.round { display:flex; align-items:center; justify-content:center; padding:0; }
+  .mi > span:first-child svg { width:19px; height:19px; }
+  .setrow .ic svg { width:20px; height:20px; }
+  .sheet .act .ic svg { width:24px; height:24px; }
+  .iconbtn.round svg { width:22px; height:22px; }
+
+  /* более мягкие и крупные скругления */
+  .card, .card.list, #expBreak { border-radius:24px; }
+  .mgrp { border-radius:22px; }
+  .form, .card .card { border-radius:18px; }
+  .rate, .recog { border-radius:18px; }
+  .li .av { border-radius:11px; } .mi > span:first-child { border-radius:9px; } .setrow .ic { border-radius:11px; }
+  button { border-radius:16px; } button.small { border-radius:17px; }
+  input, select, textarea { border-radius:14px; }
+  .period { border-radius:16px; } .period .pmain, .period .arr { border-radius:13px; }
+  .pdrop { border-radius:22px; }
+  .tabs { border-radius:14px; } .tabs button { border-radius:11px; }
+  .sheet { border-radius:36px; } .sheet .act { border-radius:22px; } .sheet .act .ic { border-radius:13px; }
+  .msheet { border-radius:30px; }
+  .warnbox { border-radius:18px; }
 </style>
 </head>
 <body>
@@ -2406,7 +2457,9 @@ let section = "salary";
 try { section = localStorage.getItem("salary-section") || "salary"; } catch (e) {}
 if (section === "plan") section = "expenses"; // «План» теперь внутри «Выплаты»
 if (!SECTIONS[section]) section = "salary";
+let secOrder = () => [...NAV().items, "notifications", "account", "settings", "admin"];
 function showSection(name) {
+  const prevSec = section;
   section = name;
   try { localStorage.setItem("salary-section", name); } catch (e) {}
   for (const k of Object.keys(SECTIONS)) document.getElementById("sec-" + k).hidden = k !== name;
@@ -2419,10 +2472,22 @@ function showSection(name) {
   if (name === "savings") renderSavings();
   if (name === "settings") { renderSettings(); showSub(""); }
   closeMenu(); window.scrollTo(0, 0);
+  moveInd();
+  if (prevSec !== name) { // плавная смена раздела: новый въезжает с той стороны, куда «шагнули»
+    const o = secOrder(), a = o.indexOf(prevSec), b = o.indexOf(name), c = document.querySelector("main.content");
+    c.style.setProperty("--dx", (a < 0 || b < 0 ? 0 : b > a ? 28 : -28) + "px");
+    c.classList.remove("enter"); c.offsetWidth; c.classList.add("enter");
+  }
 }
 function setTitle(t) { document.getElementById("secTitle").textContent = t; document.getElementById("secTitleSm").textContent = t; }
-function openMenu() { document.getElementById("drawer").classList.add("open"); document.getElementById("shade").hidden = false; }
-function closeMenu() { document.getElementById("drawer").classList.remove("open"); document.getElementById("shade").hidden = true; }
+// затемнение появляется и исчезает плавно
+function fadeShade(sh, show) {
+  clearTimeout(sh._t);
+  if (show) { if (sh.hidden) { sh.hidden = false; sh.offsetWidth; } sh.classList.add("in"); }
+  else { sh.classList.remove("in"); sh._t = setTimeout(() => { if (!sh.classList.contains("in")) sh.hidden = true; }, 350); }
+}
+function openMenu() { document.getElementById("drawer").classList.add("open"); fadeShade(document.getElementById("shade"), true); }
+function closeMenu() { document.getElementById("drawer").classList.remove("open"); fadeShade(document.getElementById("shade"), false); }
 document.getElementById("menuBtn").onclick = openMenu;
 document.getElementById("shade").onclick = closeMenu;
 document.getElementById("bellBtn").onclick = () => showSection("notifications");
@@ -2440,20 +2505,62 @@ function navMax() { return NAV().fab === "center" ? 4 : 5; }
 let navLongBound = false;
 function renderNav() {
   if (!navLongBound) { navLongBound = true; onLongPress(document.getElementById("fab"), navEditor);
-    onLongPress(document.getElementById("bottomnav"), navEditor, ".nb, .fab"); }
+    onLongPress(document.getElementById("bottomnav"), navEditor, ".pill, .fab"); bindNavDrag(); }
   // как в Telegram: «таблетка» с разделами, «+» — отдельный круг рядом
   const cfg = NAV(), nav = document.getElementById("bottomnav"), pill = document.getElementById("navPill"), fab = document.getElementById("fab");
   pill.innerHTML = "";
   const items = cfg.items.slice(0, navMax());
   const btn = k => { const b = el("button", { class: "nb" + (k === section ? " on" : ""), onclick: () => showSection(k) }); b.dataset.sec = k;
     b.append(el("span", { class: "ind", html: ic(NAV_ITEMS[k][0]) }), el("span", { class: "nl", textContent: NAV_ITEMS[k][1] }));
-    onLongPress(b, () => navItemMenu(k)); return b; };
+    return b; };
+  pill.append(el("span", { class: "nind", id: "navInd" }));
   items.forEach(k => pill.append(btn(k)));
+  requestAnimationFrame(() => moveInd(false));
   pill.hidden = !items.length;
   fab.classList.toggle("center", cfg.fab === "center");
   fab.hidden = cfg.fab === "none";
   if (cfg.fab === "center") nav.append(fab); else document.body.append(fab);
   nav.hidden = !items.length && cfg.fab !== "center";
+}
+// подсветка выбранной вкладки — одна «капля», которая плавно переезжает между вкладками
+function navTab(k) { return document.querySelector('#navPill .nb[data-sec="' + k + '"]'); }
+function moveInd(animate) {
+  const ind = document.getElementById("navInd"); if (!ind) return;
+  const b = navTab(section);
+  if (!b) { ind.style.opacity = 0; return; }
+  if (animate === false) ind.style.transition = "none";
+  ind.style.opacity = 1; ind.style.width = b.offsetWidth + "px"; ind.style.transform = "translateX(" + b.offsetLeft + "px)";
+  if (animate === false) { ind.offsetWidth; ind.style.transition = ""; }
+}
+addEventListener("resize", () => moveInd(false));
+// как в Telegram: зажал панель и ведёшь пальцем — «капля» едет за ним, отпустил — открылась вкладка под пальцем
+function bindNavDrag() {
+  const pill = document.getElementById("navPill");
+  let g = null; // { x0, drag, k }
+  const tabAt = x => [...pill.querySelectorAll(".nb")].find(b => { const r = b.getBoundingClientRect(); return x >= r.left && x <= r.right; });
+  const hover = b => { pill.querySelectorAll(".nb").forEach(x => x.classList.toggle("on", x === b)); };
+  const move = e => {
+    if (!g) return; const x = e.clientX;
+    if (!g.drag) { if (Math.abs(x - g.x0) < 6) return; g.drag = true; pill.classList.add("dragging"); }
+    e.preventDefault && e.cancelable && e.preventDefault();
+    const ind = document.getElementById("navInd"), pr = pill.getBoundingClientRect(), w = ind.offsetWidth;
+    const left = Math.max(4, Math.min(pr.width - w - 4, x - pr.left - w / 2));
+    ind.style.transform = "translateX(" + left + "px) scale(1.08)";
+    const b = tabAt(x); if (b && b.dataset.sec !== g.k) { g.k = b.dataset.sec; hover(b); haptic(); }
+  };
+  const end = () => {
+    if (!g) return; const was = g; g = null; pill.classList.remove("dragging");
+    removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+    if (!was.drag) return;
+    pill.dataset.skipClick = "1"; setTimeout(() => delete pill.dataset.skipClick, 50);
+    if (was.k && was.k !== section) showSection(was.k); else { hover(navTab(section)); moveInd(); }
+  };
+  pill.addEventListener("pointerdown", e => {
+    if (e.button > 0) return;
+    g = { x0: e.clientX, drag: false, k: section };
+    addEventListener("pointermove", move, { passive: false }); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+  });
+  pill.addEventListener("click", e => { if (pill.dataset.skipClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 // долгое нажатие на кнопку панели — быстрые действия без захода в настройки
 function navItemMenu(k) {
@@ -2510,8 +2617,8 @@ function renderNavSettings(target) {
 }
 
 // ---------- «+»: быстрое добавление ----------
-function openSheet() { document.getElementById("sheet").classList.add("open"); document.getElementById("sheetShade").hidden = false; document.getElementById("fab").classList.add("open"); }
-function closeSheet() { document.getElementById("sheet").classList.remove("open"); document.getElementById("sheetShade").hidden = true; document.getElementById("fab").classList.remove("open"); }
+function openSheet() { document.getElementById("sheet").classList.add("open"); fadeShade(document.getElementById("sheetShade"), true); document.getElementById("fab").classList.add("open"); }
+function closeSheet() { document.getElementById("sheet").classList.remove("open"); fadeShade(document.getElementById("sheetShade"), false); document.getElementById("fab").classList.remove("open"); }
 document.getElementById("fab").onclick = () => document.getElementById("sheet").classList.contains("open") ? closeSheet() : openSheet();
 document.getElementById("sheetShade").onclick = closeSheet;
 const QUICK = {
@@ -2590,23 +2697,26 @@ document.addEventListener("click", e => { if (!document.getElementById("periodBo
   const blocked = () => document.getElementById("appView").hidden || document.querySelector(".msheet, .mshade") || document.getElementById("sheet").classList.contains("open");
   document.addEventListener("touchstart", e => {
     const t = e.touches[0]; g = null; if (e.touches.length > 1 || blocked()) return;
-    if (isOpen() || t.clientX <= EDGE) g = { x0: t.clientX, y0: t.clientY, open: isOpen(), w: dr.offsetWidth, dx: 0, on: false };
+    if (e.target.closest && e.target.closest("#bottomnav")) return;
+    if (isOpen() || t.clientX <= EDGE) g = { x0: t.clientX, y0: t.clientY, open: isOpen(), w: dr.offsetWidth, dx: 0, on: false, t: Date.now(), v: 0 };
   }, { passive: true });
   document.addEventListener("touchmove", e => {
     if (!g) return; const t = e.touches[0], dx = t.clientX - g.x0, dy = t.clientY - g.y0;
     if (!g.on) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; if (Math.abs(dy) > Math.abs(dx) || (g.open ? dx > 0 : dx < 0)) { g = null; return; }
-      g.on = true; dr.style.transition = "none"; sh.hidden = false; }
-    e.preventDefault(); g.dx = dx;
+      g.on = true; dr.style.transition = sh.style.transition = "none"; clearTimeout(sh._t); sh.hidden = false; }
+    e.preventDefault();
+    const now = Date.now(); g.v = (dx - g.dx) / Math.max(1, now - g.t); g.t = now; g.dx = dx; // скорость — чтобы «смахнуть» коротким движением
     const pos = g.open ? Math.min(0, dx) : Math.min(0, dx - g.w); // 0 — открыто, -w — закрыто
     dr.style.transform = "translateX(" + pos + "px)"; sh.style.opacity = 1 + pos / g.w;
   }, { passive: false });
   document.addEventListener("touchend", () => {
     if (!g || !g.on) { g = null; return; }
-    const open = g.open ? g.dx > -g.w / 3 : g.dx > g.w / 3; g = null;
-    dr.style.transition = dr.style.transform = sh.style.opacity = "";
+    const fling = Math.abs(g.v) > 0.4 ? g.v > 0 : null;
+    const open = fling !== null ? fling : g.open ? g.dx > -g.w / 3 : g.dx > g.w / 3; g = null;
+    dr.style.transition = dr.style.transform = sh.style.opacity = sh.style.transition = "";
     open ? openMenu() : closeMenu();
   });
-  document.addEventListener("touchcancel", () => { if (g && g.on) { dr.style.transition = dr.style.transform = sh.style.opacity = ""; g.open ? openMenu() : closeMenu(); } g = null; }); }
+  document.addEventListener("touchcancel", () => { if (g && g.on) { dr.style.transition = dr.style.transform = sh.style.opacity = sh.style.transition = ""; g.open ? openMenu() : closeMenu(); } g = null; }); }
 
 // ================= УВЕДОМЛЕНИЯ =================
 // Считаются из данных при каждом открытии; «прочитано» хранится на устройстве.
