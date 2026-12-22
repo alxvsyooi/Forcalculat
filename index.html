@@ -521,6 +521,7 @@
   <div class="card stack">
     <div><label>Логин</label><input type="text" id="authLogin" autocomplete="username" autocapitalize="off" autocorrect="off"></div>
     <div><label>Пароль</label><input type="password" id="authPass" autocomplete="current-password"></div>
+    <div id="authCodeBox" hidden><label>Код из приложения-аутентификатора (или запасной код)</label><input type="text" id="authCode" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="123456"></div>
     <div id="authRegExtra" hidden>
       <label>Пароль ещё раз</label><input type="password" id="authPass2" autocomplete="new-password">
       <label style="margin-top:10px">Старый пароль синхронизации (если был — перенесём твои данные)</label>
@@ -811,6 +812,13 @@
     <button class="del small" id="logoutBtn">Выйти</button>
   </div>
   <div id="passForm"></div>
+</div>
+<div class="card" id="secCard">
+  <h2>Защита аккаунта</h2>
+  <div class="li" style="min-height:0"><span class="tx"><b>Вход с кодом</b><span id="tfaState">…</span></span><button class="tonal small" id="tfaBtn">Включить</button></div>
+  <h3 style="margin-top:14px">Где выполнен вход</h3>
+  <div id="sessList"></div>
+  <button class="ghost" id="sessOthers" style="width:100%;margin-top:8px" hidden>Выйти на всех других устройствах</button>
 </div>
 <div class="card">
   <h2>Резервная копия</h2>
@@ -2497,6 +2505,7 @@ function showSection(name) {
   if (name === "savings") renderSavings();
   if (name === "calc") renderCalc();
   if (name === "settings") { renderSettings(); showSub(""); }
+  if (name === "account" && auth && !auth.guest) renderSecurity();
   closeMenu(); window.scrollTo(0, 0);
   moveInd();
   if (prevSec !== name) { // плавная смена раздела: новый въезжает с той стороны, куда «шагнули»
@@ -3592,8 +3601,11 @@ document.getElementById("authGo").onclick = async () => {
   const login = document.getElementById("authLogin").value.trim(), password = document.getElementById("authPass").value;
   const temp = document.getElementById("authTemp").checked;
   if (!login || !password) { err.textContent = "Введи логин и пароль"; return; }
-  const body = { login, password, temp };
+  const body = { login, password, temp, app: NATIVE };
+  const codeBox = document.getElementById("authCodeBox");
+  if (!codeBox.hidden) { body.code = document.getElementById("authCode").value.trim(); if (!body.code) { err.textContent = "Введи код"; return; } }
   if (authMode === "reg") {
+    if (password.length < 8) { err.textContent = "Пароль минимум 8 символов"; return; }
     if (password !== document.getElementById("authPass2").value) { err.textContent = "Пароли не совпадают"; return; }
     body.legacyPassword = document.getElementById("authLegacy").value;
   }
@@ -3601,8 +3613,9 @@ document.getElementById("authGo").onclick = async () => {
   let r;
   try { r = await request("POST", authMode === "login" ? "api/login" : "api/register", body, false); }
   catch (e) { err.textContent = "Нет связи с сервером"; return; }
+  if (r.json.need2fa) { codeBox.hidden = false; err.textContent = r.json.error || ""; document.getElementById("authCode").value = ""; document.getElementById("authCode").focus(); return; }
   if (r.status !== 200) { err.textContent = r.json.error || "Ошибка"; return; }
-  err.textContent = "";
+  err.textContent = ""; codeBox.hidden = true; document.getElementById("authCode").value = "";
   document.getElementById("authPass").value = document.getElementById("authPass2").value = "";
   auth = { token: r.json.token, login: r.json.login, temp };
   if (r.json.mustChange) pendingTempPass = password;
@@ -3689,7 +3702,7 @@ function forceNewPassword() {
       ...(pendingTempPass ? [] : [field("Временный пароль", addEye(old))]),
       field("Новый пароль", addEye(n1)), field("Новый ещё раз", addEye(n2)), err,
       el("button", { textContent: "Сохранить", onclick: async () => {
-        if (n1.value.length < 6) { err.textContent = "Пароль минимум 6 символов"; return; }
+        if (n1.value.length < 8) { err.textContent = "Пароль минимум 8 символов"; return; }
         if (n1.value !== n2.value) { err.textContent = "Пароли не совпадают"; return; }
         const r = await request("POST", "api/password", { old: old.value, new: n1.value });
         if (r.status !== 200) { err.textContent = r.json.error || "Ошибка"; return; }
@@ -3768,12 +3781,79 @@ document.getElementById("passBtn").onclick = () => {
   box.append(el("div", { class: "form stack" }, field("Старый пароль", addEye(o)), field("Новый пароль", addEye(n1)), field("Новый ещё раз", addEye(n2)), err,
     el("div", { class: "actions" },
       el("button", { textContent: "Сохранить", onclick: async () => {
+        if (n1.value.length < 8) { err.textContent = "Пароль минимум 8 символов"; return; }
         if (n1.value !== n2.value) { err.textContent = "Пароли не совпадают"; return; }
         const r = await request("POST", "api/password", { old: o.value, new: n1.value });
         if (r.status !== 200) { err.textContent = r.json.error || "Ошибка"; return; }
         box.innerHTML = ""; alert("Пароль изменён. На других устройствах нужно войти заново.");
       } }),
       el("button", { class: "ghost", textContent: "Отмена", onclick: () => box.innerHTML = "" }))));
+};
+
+
+// ---------- защита аккаунта: вход с кодом и устройства ----------
+let tfaOn = null;
+function ago(t) { if (!t) return ""; const m = Math.round((Date.now() - t) / 60e3); return m < 2 ? "сейчас" : m < 60 ? m + " мин назад" : m < 1440 ? Math.round(m / 60) + " ч назад" : new Date(t).toLocaleDateString("ru-RU"); }
+async function renderSecurity() {
+  let me, ss; try { [me, ss] = await Promise.all([request("GET", "api/me"), request("GET", "api/sessions")]); } catch (e) { return; }
+  if (me.status === 200) { tfaOn = !!me.json.twofa;
+    document.getElementById("tfaState").textContent = tfaOn ? "включён — при входе на новом устройстве нужен код из приложения" : "выключен — хватает логина и пароля";
+    const b = document.getElementById("tfaBtn"); b.textContent = tfaOn ? "Выключить" : "Включить"; b.className = tfaOn ? "ghost small" : "tonal small"; }
+  if (ss.status !== 200) return;
+  const box = document.getElementById("sessList"); box.innerHTML = "";
+  for (const x of ss.json) box.append(el("div", { class: "li" },
+    el("span", { class: "av", html: ic(/iPhone|iPad|Mac/.test(x.device) ? "person" : "work") }),
+    el("span", { class: "tx" }, el("b", { textContent: x.device + (x.temp ? " · чужое" : "") }),
+      el("span", { textContent: x.current ? "это устройство" : "был " + ago(x.seen) + (x.created ? " · вход " + new Date(x.created).toLocaleDateString("ru-RU") : "") })),
+    x.current ? null : el("button", { class: "del small", textContent: "Выйти", onclick: async () => {
+      if (!confirm("Выйти на «" + x.device + "»?")) return;
+      await request("POST", "api/sessions/revoke", { id: x.id }); renderSecurity(); } })));
+  document.getElementById("sessOthers").hidden = ss.json.length < 2;
+}
+document.getElementById("sessOthers").onclick = async () => {
+  if (!confirm("Выйти на всех устройствах, кроме этого?")) return;
+  await request("POST", "api/sessions/revoke", { id: "others" }); renderSecurity();
+};
+// генератор QR (qrcode-generator, MIT) лежит на нашем сервере — сторонний сайт для этого не нужен
+function loadQr() {
+  if (window.qrcode) return Promise.resolve();
+  return new Promise((ok, fail) => { const sc = document.createElement("script"); sc.src = API_BASE + "qr.js"; sc.onload = ok; sc.onerror = fail; document.head.append(sc); });
+}
+document.getElementById("tfaBtn").onclick = async () => {
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet", style: "max-height:88vh" }), close = () => closeDialog(shade, sh);
+  shade.onclick = close; const err = el("div", { class: "err" }), body = el("div", { class: "stack", style: "padding:0 8px" });
+  if (tfaOn) {
+    const pw = el("input", { type: "password", autocomplete: "current-password" }), code = el("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", placeholder: "123456" });
+    sh.append(el("div", { class: "dtitle", textContent: "Выключить вход с кодом" }), body);
+    body.append(field("Пароль", addEye(pw)), field("Код из приложения (или запасной)", code), err,
+      el("button", { class: "del", style: "width:100%", textContent: "Выключить", onclick: async () => {
+        const r = await request("POST", "api/2fa/disable", { password: pw.value, code: code.value.trim() });
+        if (r.status !== 200) { err.textContent = r.json.error || "Ошибка"; return; } close(); renderSecurity(); } }),
+      el("button", { class: "ghost", style: "width:100%", textContent: "Отмена", onclick: close }));
+    document.body.append(shade, sh); return;
+  }
+  const r = await request("POST", "api/2fa/setup"); if (r.status !== 200) { alert(r.json.error || "Нет связи с сервером"); return; }
+  const qr = el("div", { style: "display:flex;justify-content:center;padding:12px;background:#fff;border-radius:18px;width:max-content;margin:0 auto" });
+  const code = el("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", placeholder: "123456", maxlength: "6" });
+  sh.append(el("div", { class: "dtitle", textContent: "Вход с кодом" }), body);
+  body.append(el("div", { class: "muted", textContent: "1. Поставь на телефон приложение-аутентификатор: Google Authenticator, Яндекс Ключ, Microsoft Authenticator или «Пароли» на iPhone." }),
+    el("div", { class: "muted", textContent: "2. Добавь аккаунт: отсканируй QR-код с другого экрана или нажми кнопку ниже, если приложение на этом же телефоне." }),
+    qr,
+    el("a", { href: r.json.uri, style: "display:block;text-align:center;color:var(--primary);font-weight:600;text-decoration:none", textContent: "Открыть в приложении-аутентификаторе" }),
+    el("div", { class: "muted", style: "text-align:center", html: "или введи ключ вручную:<br><b class='selectable' style='letter-spacing:1px;color:var(--on-surface)'>" + r.json.secret.replace(/(.{4})/g, "$1 ").trim() + "</b>" }),
+    field("3. Введи 6 цифр из приложения", code), err,
+    el("button", { style: "width:100%", textContent: "Включить", onclick: async () => {
+      const x = await request("POST", "api/2fa/enable", { code: code.value.trim() });
+      if (x.status !== 200) { err.textContent = x.json.error || "Ошибка"; return; }
+      body.innerHTML = "";
+      body.append(el("div", { textContent: "Готово: теперь при входе на новом устройстве нужен код. На других устройствах выполнен выход." }),
+        el("div", { class: "warnbox", textContent: "Сохрани запасные коды (скриншот или заметка). Если потеряешь телефон с приложением — войти можно одним из них, каждый работает один раз." }),
+        el("div", { class: "selectable", style: "display:grid;grid-template-columns:1fr 1fr;gap:6px;font:600 16px ui-monospace,Menlo,monospace;text-align:center", html: x.json.recovery.map(c => "<span>" + c + "</span>").join("") }),
+        el("button", { style: "width:100%", textContent: "Сохранил", onclick: () => { close(); renderSecurity(); } }));
+    } }),
+    el("button", { class: "ghost", style: "width:100%", textContent: "Отмена", onclick: close }));
+  document.body.append(shade, sh);
+  loadQr().then(() => { const q = qrcode(0, "M"); q.addData(r.json.uri); q.make(); qr.innerHTML = q.createSvgTag(5, 0); }).catch(() => qr.remove());
 };
 
 // ---------- код-пароль и Face ID ----------
@@ -3883,6 +3963,8 @@ document.getElementById("lockFace").onclick = () => faceUnlock(false);
 
 function renderAccount() {
   if (!auth) return;
+  document.getElementById("secCard").hidden = !!auth.guest;
+  if (!auth.guest && section === "account") renderSecurity();
   document.getElementById("drawerLogin").textContent = auth.login;
   document.getElementById("drawerAva").textContent = (auth.login[0] || "?").toUpperCase();
   document.getElementById("accLogin").textContent = auth.guest ? "Гость" : auth.login + (auth.temp ? " (чужое устройство)" : "");
