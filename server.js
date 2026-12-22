@@ -24,7 +24,7 @@ const SESSION_DAYS = 180;      // обычный вход
 const TEMP_SESSION_HOURS = 24; // вход с чужого устройства
 
 const STATIC = { "/": "index.html", "/index.html": "index.html", "/manifest.json": "manifest.json",
-  "/sw.js": "sw.js", "/qr.js": "qr.js", "/icon-192.png": "icon-192.png", "/icon-512.png": "icon-512.png" };
+  "/sw.js": "sw.js", "/qr.js": "qr.js", "/privacy": "privacy.html", "/icon-192.png": "icon-192.png", "/icon-512.png": "icon-512.png" };
 const TYPES = { ".html": "text/html; charset=utf-8", ".json": "application/json", ".js": "text/javascript", ".png": "image/png" };
 
 fs.mkdirSync(USERS_DIR, { recursive: true });
@@ -228,6 +228,21 @@ const isAdmin = login => ADMINS.includes(String(login || "").toLowerCase());
 const REQ_FILE = path.join(DATA_DIR, "requests.json");
 let resetReqs = readJSON(REQ_FILE, []);
 function tempPassword() { const a = "abcdefghjkmnpqrstuvwxyz23456789"; let p = ""; for (const b of crypto.randomBytes(10)) p += a[b % a.length]; return p; }
+function deleteAccount(login) {
+  const key = login.toLowerCase();
+  try { fs.rmSync(userFile(key), { force: true }); } catch (e) {}
+  try { fs.rmSync(backupDir(key), { recursive: true, force: true }); } catch (e) {}
+  // убираем и из ежедневных копий списка аккаунтов
+  const adir = path.join(BACKUP_DIR, "_accounts");
+  if (fs.existsSync(adir)) for (const f of fs.readdirSync(adir)) {
+    const file = path.join(adir, f), all = readJSON(file, null);
+    if (all && all[key]) { delete all[key]; writeJSON(file, all); }
+  }
+  delete accounts[key]; writeJSON(USERS_FILE, accounts);
+  delete pushDb[key]; writeJSON(PUSH_FILE, pushDb);
+  resetReqs = resetReqs.filter(r => r.login.toLowerCase() !== key); writeJSON(REQ_FILE, resetReqs);
+  dropSessions(key);
+}
 function dropSessions(login, exceptKey) {
   for (const [k, x] of Object.entries(sessions)) if (x.login === login && k !== exceptKey) delete sessions[k];
   writeJSON(SESSIONS_FILE, sessions);
@@ -531,6 +546,16 @@ function api(req, res, url) {
     // выходим на всех других устройствах
     for (const [k, x] of Object.entries(sessions)) if (x.login === s.login && k !== s.key) delete sessions[k];
     writeJSON(SESSIONS_FILE, sessions);
+    send(res, 200, { ok: true });
+  });
+
+  // удаление аккаунта: пароль (+ код, если включён вход с кодом) → стираем всё, включая резервные копии
+  if (url === "/api/account/delete" && req.method === "POST") return readBody(req, b => {
+    if (tooMany("del:" + s.login, 5, 15)) return send(res, 429, { error: "Слишком много попыток, подожди 15 минут" });
+    const acc = accounts[s.login];
+    if (!b || !checkPassword(acc, String(b.password || ""))) return send(res, 401, { error: "Пароль неверный" });
+    if (acc.totp && acc.totp.on && !(totpCheck(acc.totp, b.code) || recoveryUse(acc.totp, b.code))) return send(res, 401, { need2fa: true, error: "Код не подошёл" });
+    deleteAccount(s.login);
     send(res, 200, { ok: true });
   });
 

@@ -532,6 +532,7 @@
     <button id="authGo" style="width:100%">Войти</button>
     <button class="text" id="forgotBtn" style="width:100%">Забыли пароль?</button>
     <button class="ghost" id="guestBtn" style="width:100%">Войти как гость</button>
+    <a class="privlink" target="_blank" rel="noopener" style="display:block;text-align:center;color:var(--on-surface-v);font-size:13px;text-decoration:none;padding:4px">Политика конфиденциальности</a>
     <div id="guestUpBox" hidden class="stack">
       <div class="muted">Данные гостевого режима перенесутся в аккаунт.</div>
       <button class="ghost" id="guestBack" style="width:100%">Отмена — вернуться</button>
@@ -819,6 +820,8 @@
   <h3 style="margin-top:14px">Где выполнен вход</h3>
   <div id="sessList"></div>
   <button class="ghost" id="sessOthers" style="width:100%;margin-top:8px" hidden>Выйти на всех других устройствах</button>
+  <button class="text" id="delAccBtn" style="width:100%;margin-top:6px;color:var(--error)">Удалить аккаунт</button>
+  <a class="privlink" target="_blank" rel="noopener" style="display:block;text-align:center;color:var(--primary);font-size:15px;text-decoration:none;padding:6px">Политика конфиденциальности</a>
 </div>
 <div class="card">
   <h2>Резервная копия</h2>
@@ -3810,6 +3813,32 @@ async function renderSecurity() {
       await request("POST", "api/sessions/revoke", { id: x.id }); renderSecurity(); } })));
   document.getElementById("sessOthers").hidden = ss.json.length < 2;
 }
+for (const a of document.querySelectorAll(".privlink")) a.href = (API_BASE || "/") + "privacy";
+document.getElementById("delAccBtn").onclick = () => {
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet" }), close = () => closeDialog(shade, sh);
+  shade.onclick = close;
+  const pw = el("input", { type: "password", autocomplete: "current-password" }), err = el("div", { class: "err" });
+  const code = el("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", placeholder: "123456" });
+  const sure = el("input", { type: "checkbox" }), codeField = field("Код из приложения-аутентификатора (или запасной)", code);
+  codeField.hidden = !tfaOn;
+  sh.append(el("div", { class: "dtitle", textContent: "Удалить аккаунт" }),
+    el("div", { class: "stack", style: "padding:0 8px" },
+      el("div", { class: "warnbox", textContent: "С сервера сразу и навсегда удалятся: аккаунт, все смены, долги, планы, траты, цели, резервные копии и подписки на уведомления. Вернуть ничего не получится." }),
+      el("div", { class: "muted", textContent: "Если данные нужны — сначала «Сохранить файл» в разделе «Резервная копия»." }),
+      field("Пароль", addEye(pw)), codeField,
+      el("label", { class: "check" }, sure, el("span", { textContent: "Понимаю, что данные не восстановить" })), err,
+      el("button", { class: "del", style: "width:100%", textContent: "Удалить навсегда", onclick: async () => {
+        if (!sure.checked) { err.textContent = "Поставь галочку"; return; }
+        if (!pw.value) { err.textContent = "Введи пароль"; return; }
+        let r; try { r = await request("POST", "api/account/delete", { password: pw.value, code: code.value.trim() }); } catch (e) { err.textContent = "Нет связи с сервером"; return; }
+        if (r.json.need2fa) codeField.hidden = false;
+        if (r.status !== 200) { err.textContent = r.json.error || "Ошибка"; return; }
+        try { localStorage.removeItem(syncKey()); } catch (e) {}
+        close(); await logout(true); alert("Аккаунт удалён");
+      } }),
+      el("button", { class: "ghost", style: "width:100%", textContent: "Отмена", onclick: close })));
+  document.body.append(shade, sh);
+};
 document.getElementById("sessOthers").onclick = async () => {
   if (!confirm("Выйти на всех устройствах, кроме этого?")) return;
   await request("POST", "api/sessions/revoke", { id: "others" }); renderSecurity();
