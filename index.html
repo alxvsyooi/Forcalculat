@@ -367,6 +367,7 @@
   .card.list { padding:2px 16px; }
   .env .am { display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
   .env .am.plus { color:var(--ok); font-weight:600; } .env .am.minus { color:var(--error); font-weight:600; }
+  #calcCats .mbar { width:72px; }
   .mbar { display:block; width:110px; height:4px; border-radius:2px; background:var(--fill); overflow:hidden; } .mbar i { display:block; height:100%; border-radius:2px; }
   .env.on .tx b { font-weight:600; color:var(--primary); }
   .psh { font-size:13px; text-transform:uppercase; letter-spacing:.2px; margin:14px 0 2px; }
@@ -445,7 +446,7 @@
   .mi > span:first-child { width:30px; height:30px; border-radius:7px; padding:5px; color:#fff; background:#8E8E93; display:flex; flex-shrink:0; }
   .mi[data-sec="notifications"] > span:first-child { background:#FF3B30; } .mi[data-sec="salary"] > span:first-child { background:#FF9F0A; }
   .mi[data-sec="expenses"] > span:first-child { background:#0A84FF; } .mi[data-sec="debts"] > span:first-child { background:#5E5CE6; }
-  .mi[data-sec="savings"] > span:first-child { background:#34C759; } .mi[data-sec="admin"] > span:first-child { background:#FF375F; }
+  .mi[data-sec="savings"] > span:first-child { background:#34C759; } .mi[data-sec="calc"] > span:first-child { background:#FF2D55; } .mi[data-sec="admin"] > span:first-child { background:#FF375F; }
   .mi::after { content:"›"; margin-left:auto; color:var(--outline); font-size:22px; }
   .mi .cnt { margin-left:auto; margin-right:-6px; background:var(--primary); color:#fff; border-radius:10px; padding:0 7px; font-size:13px; line-height:20px; }
   .mi.on { background:transparent; color:var(--primary); }
@@ -579,6 +580,7 @@
   <button class="mi" data-sec="expenses"><span data-ic="chart"></span>Выплата</button>
   <button class="mi" data-sec="debts"><span data-ic="people"></span>Долги</button>
   <button class="mi" data-sec="savings"><span data-ic="pig"></span>Копилка</button>
+  <button class="mi" data-sec="calc"><span data-ic="calc"></span>Калькулятор трат</button>
   </div>
   <div class="mgrp">
   <button class="mi" data-sec="settings"><span data-ic="gear"></span>Настройки</button>
@@ -691,6 +693,24 @@
     <div id="goalForm"></div>
     <div id="goals"></div>
   </div>
+</section>
+
+<!-- ================= КАЛЬКУЛЯТОР ТРАТ ================= -->
+<section id="sec-calc" class="sec" hidden>
+  <div class="period" id="calcMonth">
+    <button class="arr" id="calcPrev">‹</button>
+    <button class="pmain" id="calcMain"><div id="calcMonthTitle"></div><div class="sub" id="calcMonthSub"></div></button>
+    <button class="arr" id="calcNext">›</button>
+  </div>
+  <div class="hero" style="margin-top:16px">
+    <div class="hl">Потрачено за месяц</div>
+    <div class="big" id="calcTotal">0</div>
+    <div class="hs" id="calcSub"></div>
+    <div class="bar" id="calcBarBox" hidden><div id="calcBar"></div></div>
+  </div>
+  <div class="actions qa"><button id="calcAdd">+ Трата</button><button class="tonal" id="calcAddCat">+ Категория</button></div>
+  <div class="card list" id="calcCats"></div>
+  <div class="muted" style="margin:0 6px 16px">Здесь всё, что потрачено за месяц: траты отсюда и из «Выплаты» — одни и те же, вносить дважды не нужно. Нажми на категорию — увидишь траты и сможешь задать лимит на месяц.</div>
 </section>
 
 <!-- ================= ЗАПРОСЫ (админ) ================= -->
@@ -1220,6 +1240,7 @@ function renderTotals() {
   document.getElementById("totalNote").textContent = (pending ? `Не внесены данные: ${pending} смен(ы)` : "") + (multi ? (pending ? " · " : "") + "итог переведён в " + CUR[BASE()] + " по курсу" : "");
 
   renderExpenses(S);
+  if (section === "calc") renderCalc();
 }
 
 // ---------- отчёт начальству ----------
@@ -1637,6 +1658,7 @@ const ICONS_O = {
   wallet: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M16 15h2"/><path d="M6 6l9-3 2 3"/>',
   chart: '<rect x="4" y="12" width="4" height="8" rx="1.2"/><rect x="10" y="7" width="4" height="13" rx="1.2"/><rect x="16" y="3" width="4" height="17" rx="1.2"/>',
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.5 3.5 0 010 7M18 14.5c1.8.8 3 2.6 3 5.5"/>',
+  calc: '<rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M8.5 6.5h7v3h-7z"/><path d="M9 13h.01M12 13h.01M15 13h.01M9 16.5h.01M12 16.5h.01M15 16.5h.01" stroke-width="2.4"/>',
   pig: '<path d="M5 11a7 6 0 0114 0v3l-2 2v3h-3v-2h-4v2H7v-3l-2-2z"/><circle cx="15" cy="10" r=".6" fill="currentColor"/><path d="M19 10h2"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
 };
@@ -1702,14 +1724,14 @@ function guessCat(title) {
 }
 // человек сам выбрал категорию — запоминаем и раскладываем другие нераспознанные с тем же названием
 function learnCat(title, cat) {
-  const t = normTitle(title); if (!t || !CATS[cat]) return;
+  const t = normTitle(title); if (!t || !ACATS()[cat]) return;
   CATRULES()[t] = cat;
   for (const w of Object.values(PL().weeks || {})) for (const l of w.lines || []) if (l.kind === "expense" && l.cat === "unknown" && normTitle(l.title) === t) l.cat = cat;
 }
 function unknownLines() { const out = []; for (const w of Object.values(PL().weeks || {})) for (const l of w.lines || []) if (l.kind === "expense" && l.cat === "unknown") out.push(l); return out; }
 // «Помогите распознать трату»: выбор категории, запоминаем на будущее
 function recognizeLine(l, after) {
-  actionSheet("«" + (l.title || "Трата") + "» — это…", [...Object.entries(CATS).map(([k, v]) => [v[1] + " " + v[0], () => {
+  actionSheet("«" + (l.title || "Трата") + "» — это…", [...Object.entries(ACATS()).map(([k, v]) => [v[1] + " " + v[0], () => {
     l.cat = k; learnCat(l.title, k); saveDebts(); (after || render)();
   }]), ["Не сейчас", () => {}]]);
 }
@@ -1717,7 +1739,10 @@ function recognizeAll() {
   const list = unknownLines(); if (!list.length) return;
   const l = list[0]; recognizeLine(l, () => { render(); renderPlanTab(); if (unknownLines().length) setTimeout(recognizeAll, 200); });
 }
-function catOf(k) { return CATS[k] || SPECIAL[k] || CATS.other; }
+// свои категории (D().cats) + готовые; лимиты на месяц — D().catLimits
+function MYCATS() { const d = D(); if (!d.cats) d.cats = {}; return d.cats; }
+function ACATS() { return { ...CATS, ...(auth ? MYCATS() : {}) }; }
+function catOf(k) { return ACATS()[k] || SPECIAL[k] || CATS.other; }
 function catName(k) { return catOf(k)[0]; }
 
 // ================= ПЛАН: лента-календарь, расписывается сам =================
@@ -2286,7 +2311,7 @@ function expenseForm(box, P, after, done) {
   const chips = el("div", { class: "chips" }), hint = el("div", { class: "muted", style: "font-size:13px;margin-top:4px" });
   const drawChips = () => {
     chips.innerHTML = ""; const cur = st.cat || st.guess;
-    for (const [k, v] of Object.entries(CATS)) chips.append(el("button", { class: "chip" + (cur === k ? " on" : ""), textContent: v[1] + " " + v[0], onclick: () => { st.cat = st.cat === k ? null : k; drawChips(); } }));
+    for (const [k, v] of Object.entries(ACATS())) chips.append(el("button", { class: "chip" + (cur === k ? " on" : ""), textContent: v[1] + " " + v[0], onclick: () => { st.cat = st.cat === k ? null : k; drawChips(); } }));
     hint.textContent = st.cat ? "" : st.guess ? "Категория подобрана по названию — можно поменять" : "Категорию можно не выбирать";
   };
   drawChips();
@@ -2298,7 +2323,7 @@ function expenseForm(box, P, after, done) {
         if (!st.amount) { alert("Введи сумму"); return; }
         const title = st.title.trim(), cat = st.cat || st.guess || (title ? "unknown" : "other");
         if (st.cat && title) learnCat(title, st.cat);
-        planWeekEdit(P).lines.push({ id: uid(), kind: "expense", cat, title: title || catName(cat), amount: st.amount, done: !!done });
+        planWeekEdit(P).lines.push({ id: uid(), kind: "expense", cat, title: title || catName(cat), amount: st.amount, done: !!done, date: done ? today() : undefined });
         saveDebts(); box.innerHTML = ""; after();
       } }),
       el("button", { class: "ghost", textContent: "Отмена", onclick: () => box.innerHTML = "" }))));
@@ -2452,12 +2477,12 @@ function bankImportDialog(all, bankName) {
 }
 
 // ---------- разделы и меню ----------
-const SECTIONS = { admin: "Запросы", salary: "Зарплата", expenses: "Выплата", debts: "Долги", savings: "Копилка", notifications: "Уведомления", settings: "Настройки", account: "Профиль" };
+const SECTIONS = { admin: "Запросы", salary: "Зарплата", expenses: "Выплата", debts: "Долги", savings: "Копилка", calc: "Калькулятор трат", notifications: "Уведомления", settings: "Настройки", account: "Профиль" };
 let section = "salary";
 try { section = localStorage.getItem("salary-section") || "salary"; } catch (e) {}
 if (section === "plan") section = "expenses"; // «План» теперь внутри «Выплаты»
 if (!SECTIONS[section]) section = "salary";
-let secOrder = () => [...NAV().items, "notifications", "account", "settings", "admin"];
+let secOrder = () => [...NAV().items, ...["calc", "notifications", "account", "settings", "admin"].filter(k => !NAV().items.includes(k))];
 function showSection(name) {
   const prevSec = section;
   section = name;
@@ -2470,6 +2495,7 @@ function showSection(name) {
   if (name === "notifications") renderNotifs();
   if (name === "admin") renderAdmin();
   if (name === "savings") renderSavings();
+  if (name === "calc") renderCalc();
   if (name === "settings") { renderSettings(); showSub(""); }
   closeMenu(); window.scrollTo(0, 0);
   moveInd();
@@ -2494,7 +2520,7 @@ document.getElementById("bellBtn").onclick = () => showSection("notifications");
 document.querySelectorAll(".mi").forEach(b => b.onclick = () => showSection(b.dataset.sec));
 
 // ---------- нижнее меню: какие разделы, порядок, где «+» (Настройки → Нижнее меню) ----------
-const NAV_ITEMS = { salary: ["wallet", "Зарплата"], expenses: ["chart", "Выплата"], debts: ["people", "Долги"], savings: ["pig", "Копилка"],
+const NAV_ITEMS = { salary: ["wallet", "Зарплата"], expenses: ["chart", "Выплата"], debts: ["people", "Долги"], savings: ["pig", "Копилка"], calc: ["calc", "Траты"],
   notifications: ["bell", "Уведомл."], account: ["person", "Профиль"], settings: ["gear", "Настройки"] };
 function NAV() {
   const d = D(); if (!d.nav) d.nav = { items: ["salary", "expenses", "debts", "savings"], fab: "center" };
@@ -2717,6 +2743,159 @@ document.addEventListener("click", e => { if (!document.getElementById("periodBo
     open ? openMenu() : closeMenu();
   });
   document.addEventListener("touchcancel", () => { if (g && g.on) { dr.style.transition = dr.style.transform = sh.style.opacity = sh.style.transition = ""; g.open ? openMenu() : closeMenu(); } g = null; }); }
+
+// ================= КАЛЬКУЛЯТОР ТРАТ (по месяцам и категориям) =================
+let calcMonth = today().slice(0, 7); // "2026-12"
+const MONTHS = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+function LIMITS() { const d = D(); if (!d.catLimits) d.catLimits = {}; return d.catLimits; }
+function monthShift(m, n) { const [y, mm] = m.split("-").map(Number), d = new Date(y, mm - 1 + n, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
+// трата за день ложится в выплату его периода — туда же, куда кладёт «+ Трата» в «Выплате»
+function payFor(date) { return payDate(periodStart(date)); }
+// всё потраченное за месяц: { cat: [{ title, amount, date, line?, P?, auto }] }
+function monthSpend(m) {
+  const by = {}, add = (k, x) => (by[k] || (by[k] = [])).push(x);
+  for (const [P, w] of Object.entries(PL().weeks || {})) for (const l of w.lines || []) {
+    if (!l.done) continue;
+    const date = l.date || P; if (date.slice(0, 7) !== m) continue;
+    if (l.kind === "expense") add(l.cat || "other", { title: l.title || catName(l.cat), amount: Number(l.amount) || 0, date, line: l, P });
+    else if (l.kind === "recur") add("recur", { title: lineTitle(l), amount: Number(l.amount) || 0, date, line: l, P, auto: "из «Выплаты»" });
+  }
+  // резерв на еду и дорогу — с каждой выплаты этого месяца, по которой что-то внесено (смены или траты); дальше текущей — не считаем
+  const food = D().food || 0, lastP = payDate(periodStart(today()));
+  if (food) { let k = periodStart(m + "-01"); for (let i = 0; i < 8; i++) k = prevPeriod(k);
+    for (let i = 0; i < 80; i++, k = nextPeriod(k)) { const P = payDate(k); if (P > lastP || P.slice(0, 7) > m) break;
+      const used = ((data.weeks[k] || {}).shifts || []).length || ((PL().weeks[P] || {}).lines || []).length;
+      if (P.slice(0, 7) === m && used) add("reserve", { title: "Резерв с ЗП " + dm(P), amount: food, date: P, auto: "меняется в «Деньгах»" }); } }
+  return by;
+}
+const sumOf = a => (a || []).reduce((s, x) => s + x.amount, 0);
+function renderCalc() {
+  if (!auth) return;
+  const m = calcMonth, [y, mm] = m.split("-").map(Number), by = monthSpend(m), lim = LIMITS();
+  document.getElementById("calcMonthTitle").textContent = MONTHS[mm - 1] + " " + y;
+  document.getElementById("calcMonthSub").textContent = m === today().slice(0, 7) ? "этот месяц" : "";
+  document.getElementById("calcNext").disabled = m >= today().slice(0, 7);
+  const total = Object.values(by).reduce((s, a) => s + sumOf(a), 0);
+  document.getElementById("calcTotal").textContent = money(total);
+  const limSum = Object.entries(lim).filter(([k, v]) => v > 0 && catOf(k)).reduce((s, [, v]) => s + v, 0);
+  const limSpent = Object.keys(lim).filter(k => lim[k] > 0).reduce((s, k) => s + sumOf(by[k]), 0);
+  const isNow = m === today().slice(0, 7), day = isNow ? Number(today().slice(8)) : daysInMonth(y, mm - 1);
+  const subs = [];
+  if (total) subs.push("≈ " + money(Math.round(total / day)) + " в день");
+  if (limSum) subs.push("по лимитам " + money(limSpent) + " из " + money(limSum));
+  document.getElementById("calcSub").textContent = subs.join(" · ");
+  document.getElementById("calcBarBox").hidden = !limSum;
+  if (limSum) { const b = document.getElementById("calcBar"); b.style.width = Math.min(100, Math.round(limSpent / limSum * 100)) + "%"; b.style.background = limSpent > limSum ? "var(--error)" : ""; }
+  // категории: сначала где есть траты или лимит, по убыванию; пустые — ниже и бледнее
+  const keys = [...Object.keys(ACATS()), "recur", "reserve", "unknown"];
+  const rows = keys.map(k => ({ k, spent: sumOf(by[k]), limit: lim[k] || 0 })).filter(r => r.spent || r.limit || ACATS()[r.k]);
+  rows.sort((a, b) => (b.spent > 0 || b.limit > 0) - (a.spent > 0 || a.limit > 0) || b.spent - a.spent || b.limit - a.limit);
+  const box = document.getElementById("calcCats"); box.innerHTML = "";
+  for (const r of rows) {
+    const c = catOf(r.k), cnt = (by[r.k] || []).length, over = r.limit && r.spent > r.limit;
+    const sub = r.limit ? (over ? "сверх лимита на " + n(r.spent - r.limit) : "осталось " + n(r.limit - r.spent) + " из " + n(r.limit))
+      : cnt ? cnt + " " + plural(cnt, "трата", "траты", "трат") : MYCATS()[r.k] ? "своя категория" : "пока ничего";
+    box.append(el("button", { class: "li env" + (!r.spent && !r.limit ? " dim" : ""), onclick: () => calcCatDialog(r.k) },
+      el("span", { class: "av", style: "background:" + c[2], textContent: c[1] }),
+      el("span", { class: "tx" }, el("b", { textContent: c[0] }), el("span", { textContent: sub, style: over ? "color:var(--error)" : "" })),
+      el("span", { class: "am" + (over ? " minus" : "") }, money(r.spent), r.limit ? el("i", { class: "mbar" }, el("i", { style: "width:" + Math.min(100, Math.round(r.spent / r.limit * 100)) + "%;background:" + (over ? "var(--error)" : c[2]) })) : ""),
+      el("span", { class: "chev", textContent: "›" })));
+  }
+}
+function plural(n, one, few, many) { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; }
+document.getElementById("calcPrev").onclick = () => { calcMonth = monthShift(calcMonth, -1); renderCalc(); };
+document.getElementById("calcNext").onclick = () => { calcMonth = monthShift(calcMonth, 1); renderCalc(); };
+document.getElementById("calcMain").onclick = () => { calcMonth = today().slice(0, 7); renderCalc(); };
+document.getElementById("calcAdd").onclick = () => calcAddDialog();
+document.getElementById("calcAddCat").onclick = () => catEditDialog();
+function calcRe() { saveDebts(); renderCalc(); render(); }
+// окно категории: траты за месяц, лимит, переименовать/удалить (свои)
+function calcCatDialog(k) {
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet", style: "max-height:85vh" }), close = () => closeDialog(shade, sh);
+  shade.onclick = close;
+  const draw = () => {
+    sh.innerHTML = ""; const c = catOf(k), list = (monthSpend(calcMonth)[k] || []).sort((a, b) => b.date.localeCompare(a.date)), spent = sumOf(list);
+    const [y, mm] = calcMonth.split("-").map(Number);
+    sh.append(el("div", { class: "dtitle", textContent: c[1] + " " + c[0] }),
+      el("div", { class: "muted", style: "text-align:center;margin:-6px 0 12px", textContent: MONTHS[mm - 1] + ": " + money(spent) }));
+    const body = el("div", { style: "padding:0 8px" });
+    if (ACATS()[k]) {
+      const inp = numInput(LIMITS()[k] || null, "без лимита", v => { if (v > 0) LIMITS()[k] = v; else delete LIMITS()[k]; saveDebts(); renderCalc(); });
+      body.append(field("Лимит на месяц, " + CUR[BASE()], inp));
+      body.append(el("button", { style: "width:100%;margin-top:12px", textContent: "+ Трата в «" + c[0] + "»", onclick: () => { close(); calcAddDialog(k); } }));
+    }
+    const lst = el("div", { class: "card list", style: "margin:14px 0 4px;background:var(--surface)" });
+    for (const x of list) lst.append(el("button", { class: "li", onclick: () => x.line && x.line.kind === "expense" ? actionSheet(x.title, [
+        ["Сменить категорию", () => recognizeLine(x.line, () => { saveDebts(); renderCalc(); render(); draw(); })],
+        ["Удалить", () => { const w = planWeekEdit(x.P); w.lines = w.lines.filter(l => l !== x.line); calcRe(); draw(); }, "minus"]]) : null },
+      el("span", { class: "tx" }, el("b", { textContent: x.title }), el("span", { textContent: dm(x.date) + (x.auto ? " · " + x.auto : "") })),
+      el("span", { class: "am", textContent: money(x.amount) })));
+    if (!list.length) lst.append(el("div", { class: "muted", style: "padding:12px 0", textContent: "В этом месяце трат нет" }));
+    body.append(lst);
+    if (MYCATS()[k]) body.append(el("div", { class: "actions", style: "margin-top:8px" },
+      el("button", { class: "ghost", textContent: "Изменить", onclick: () => { close(); catEditDialog(k); } }),
+      el("button", { class: "del", textContent: "Удалить категорию", onclick: () => {
+        if (!confirm("Удалить категорию «" + c[0] + "»? Её траты перейдут в «Другое».")) return;
+        for (const w of Object.values(PL().weeks || {})) for (const l of w.lines || []) if (l.cat === k) l.cat = "other";
+        for (const [t, v] of Object.entries(CATRULES())) if (v === k) delete CATRULES()[t];
+        delete MYCATS()[k]; delete LIMITS()[k]; close(); calcRe(); } })));
+    body.append(el("div", { class: "actions", style: "margin-top:12px" }, el("button", { class: "ghost", style: "width:100%", textContent: "Готово", onclick: close })));
+    sh.append(body);
+  };
+  draw(); document.body.append(shade, sh);
+}
+// новая трата: категория, сумма, на что, дата — ложится в выплату, с которой тратил
+function calcAddDialog(cat) {
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet", style: "max-height:85vh" }), close = () => closeDialog(shade, sh);
+  shade.onclick = close;
+  const st = { cat: cat || null, guess: null, amount: null, title: "", date: today() };
+  const chips = el("div", { class: "chips", style: "flex-wrap:wrap" });
+  const drawChips = () => { chips.innerHTML = ""; const cur = st.cat || st.guess;
+    for (const [k, v] of Object.entries(ACATS())) chips.append(el("button", { class: "chip" + (cur === k ? " on" : ""), textContent: v[1] + " " + v[0], onclick: () => { st.cat = st.cat === k ? null : k; drawChips(); } })); };
+  drawChips();
+  const amt = numInput(null, "0", v => st.amount = v), di = dateInput(st.date, v => st.date = v || today());
+  di.max = today();
+  sh.append(el("div", { class: "dtitle", textContent: "Трата" }), el("div", { style: "padding:0 8px" }, chips,
+    el("div", { class: "stack", style: "margin-top:10px" },
+      field("Сумма, " + CUR[BASE()], amt),
+      field("На что (можно пусто)", el("input", { type: "text", placeholder: "например, стрижка", oninput: e => { st.title = e.target.value; st.guess = guessCat(st.title); drawChips(); } })),
+      field("Дата", di)),
+    el("div", { class: "actions", style: "margin-top:14px" },
+      el("button", { textContent: "Добавить", onclick: () => {
+        if (!st.amount) { alert("Введи сумму"); return; }
+        const title = st.title.trim(), k = st.cat || st.guess || (title ? "unknown" : "other");
+        if (st.cat && title) learnCat(title, st.cat);
+        planWeekEdit(payFor(st.date)).lines.push({ id: uid(), kind: "expense", cat: k, title: title || catName(k), amount: st.amount, done: true, date: st.date });
+        calcMonth = st.date.slice(0, 7); close(); calcRe();
+      } }),
+      el("button", { class: "ghost", textContent: "Отмена", onclick: close }))));
+  document.body.append(shade, sh); setTimeout(() => amt.focus(), 300);
+}
+// своя категория: название, значок, цвет
+const CAT_COLORS = ["#FF9F0A", "#FF375F", "#BF5AF2", "#5E5CE6", "#0A84FF", "#64D2FF", "#30D158", "#FFD60A", "#AC8E68", "#8E8E93"];
+const CAT_ICONS = ["💅", "💇", "🧴", "👕", "🚬", "🚗", "⛽", "🐶", "🎁", "🎮", "☕", "🍺", "📚", "🏋️", "✂️", "🧸", "💻", "🏠", "✈️", "📦"];
+function catEditDialog(k) {
+  const old = k ? MYCATS()[k] : null, st = { name: old ? old[0] : "", icon: old ? old[1] : CAT_ICONS[0], color: old ? old[2] : CAT_COLORS[0] };
+  const shade = el("div", { class: "mshade" }), sh = el("div", { class: "msheet", style: "max-height:85vh" }), close = () => closeDialog(shade, sh);
+  shade.onclick = close;
+  const icons = el("div", { class: "chips", style: "flex-wrap:wrap" }), colors = el("div", { class: "chips", style: "flex-wrap:wrap" });
+  const draw = () => {
+    icons.innerHTML = ""; colors.innerHTML = "";
+    for (const i of CAT_ICONS) icons.append(el("button", { class: "chip" + (st.icon === i ? " on" : ""), style: "font-size:20px;min-width:44px;justify-content:center", textContent: i, onclick: () => { st.icon = i; draw(); } }));
+    for (const c of CAT_COLORS) colors.append(el("button", { class: "chip", style: "width:36px;min-width:36px;height:36px;padding:0;border-radius:50%;background:" + c + (st.color === c ? ";box-shadow:0 0 0 3px var(--surface-c-low),0 0 0 5px " + c : ""), onclick: () => { st.color = c; draw(); } }));
+  };
+  draw();
+  const name = el("input", { type: "text", value: st.name, placeholder: "например, Уход за собой", oninput: e => st.name = e.target.value });
+  sh.append(el("div", { class: "dtitle", textContent: old ? "Категория" : "Новая категория" }), el("div", { style: "padding:0 8px" },
+    field("Название", name), el("label", { textContent: "Значок", style: "margin-top:12px" }), icons, el("label", { textContent: "Цвет", style: "margin-top:8px" }), colors,
+    el("div", { class: "actions", style: "margin-top:14px" },
+      el("button", { textContent: old ? "Сохранить" : "Добавить", onclick: () => {
+        const nm = st.name.trim(); if (!nm) { alert("Напиши название"); return; }
+        MYCATS()[k || "c" + uid()] = [nm, st.icon, st.color]; close(); calcRe();
+      } }),
+      el("button", { class: "ghost", textContent: "Отмена", onclick: close }))));
+  document.body.append(shade, sh); if (!old) setTimeout(() => name.focus(), 300);
+}
 
 // ================= УВЕДОМЛЕНИЯ =================
 // Считаются из данных при каждом открытии; «прочитано» хранится на устройстве.
